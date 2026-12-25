@@ -81,7 +81,7 @@ class RepoTest {
             Repo.mutate { it.copy(list = it.list + ListItem(title = "Local")) }
             Repo.hubUrl = { "http://127.0.0.1:${server.address.port}" }; Repo.updateDevice { it.copy(syncEnabled = true) }
             Repo.syncNow()
-            repeat(100) { if (Repo.syncStatus.value == "Synced") return@repeat; Thread.sleep(30) }
+            awaitStatus("Synced")
             assertEquals("Synced", Repo.syncStatus.value)
             assertEquals(setOf("Local", "From Mac"), Repo.data.value.list.map { it.title }.toSet())
             assertEquals("Bearer secret", seenAuth)
@@ -143,6 +143,13 @@ class RepoTest {
         Repo.token = { "secret" }
         Repo.hubUrl = { "http://evil.example" }; Repo.updateDevice { it.copy(syncEnabled = true) }
         Repo.syncNow()
+        awaitStatus("Use https for remote servers")
         assertEquals("Use https for remote servers", Repo.syncStatus.value)
+    }
+
+    /** Sync runs in the background: wait (up to 10 s) for the status instead of a fixed sleep, so a busy machine doesn't fail the test. */
+    private fun awaitStatus(expected: String, timeoutMs: Long = 10_000) {
+        val end = System.currentTimeMillis() + timeoutMs
+        while (Repo.syncStatus.value != expected && System.currentTimeMillis() < end) Thread.sleep(25)
     }
 }

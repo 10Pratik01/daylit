@@ -14,6 +14,7 @@ EXE="$ROOT/windows/target/x86_64-pc-windows-gnu/release/planner.exe"
 # The Xcode product is Planner.app (internal name); users get it as Daylit.app.
 if [ -d "$MAC" ]; then
   T=$(mktemp -d); ditto "$MAC" "$T/Daylit.app"
+  codesign --verify --deep --strict "$T/Daylit.app" || { echo "Daylit.app signature is invalid; rebuild with mac/build.sh" >&2; exit 1; }
   rm -f "$DIST/Daylit-mac.zip"; ditto -c -k --keepParent "$T/Daylit.app" "$DIST/Daylit-mac.zip"; rm -rf "$T"
 fi
 [ -f "$APK" ] && cp "$APK" "$DIST/Daylit-android.apk"
