@@ -1,0 +1,27 @@
+# Build output
+dist/
+mac/build/
+mac/Planner.xcodeproj/
+android/.gradle/
+android/.kotlin/
+android/build/
+android/app/build/
+windows/target/
+
+# Machine-specific / secrets
+android/local.properties
+*.jks
+*.keystore
+keystore.properties
+.env
+.env.*
+
+# OS / editors
+.DS_Store
+.idea/
+.vscode/
+*.iml
+xcuserdata/
+
+#files
+RELEASE_NOTES.md

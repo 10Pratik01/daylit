@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_today_desc">Your day: progress ring, next up and Top 3</string>
+    <string name="widget_water_desc">Tap + to log a glass of water</string>
+    <string name="widget_habits_desc">Tick off today\'s habits</string>
+    <string name="widget_upnext_desc">What\'s coming up today and tomorrow</string>
+</resources>

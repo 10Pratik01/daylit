@@ -1,0 +1,102 @@
+name: Planner
+options:
+  bundleIdPrefix: app.planner
+  deploymentTarget:
+    macOS: "14.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MACOSX_DEPLOYMENT_TARGET: "14.0"
+    CODE_SIGN_STYLE: Automatic
+    # No Apple team on this machine: build unsigned, then ad-hoc sign with entitlements (postBuildScripts).
+    # To distribute: set DEVELOPMENT_TEAM and CODE_SIGNING_ALLOWED: YES.
+    CODE_SIGNING_ALLOWED: NO
+    CODE_SIGN_IDENTITY: "-"
+    DEVELOPMENT_TEAM: ""
+    MARKETING_VERSION: "1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    ENABLE_HARDENED_RUNTIME: NO
+targets:
+  Planner:
+    type: application
+    platform: macOS
+    sources: [Planner, Shared]
+    resources: []
+    info:
+      path: Planner/Info.plist
+      properties:
+        PlannerHubURL: https://YOUR-PLANNER.vercel.app   # the hosted backend; replace with your URL before release
+        CFBundleDisplayName: Daylit
+        CFBundleName: Daylit
+        CFBundleURLTypes:
+          - CFBundleURLName: app.planner.mac
+            CFBundleURLSchemes: [planner]
+        LSApplicationCategoryType: public.app-category.productivity
+        NSHumanReadableCopyright: ""
+    entitlements:
+      path: Planner/Planner.entitlements
+      properties:
+        com.apple.security.app-sandbox: true
+        com.apple.security.network.client: true
+        com.apple.security.files.user-selected.read-write: true
+        com.apple.security.temporary-exception.files.home-relative-path.read-write: [/Library/Application Support/Planner/]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.planner.mac
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+    dependencies:
+      - target: PlannerWidgets
+        embed: true
+    postBuildScripts:
+      - name: Ad-hoc sign (no team)
+        basedOnDependencyAnalysis: false
+        script: |
+          if [ -n "$DEVELOPMENT_TEAM" ] && [ "$CODE_SIGNING_ALLOWED" = "YES" ]; then exit 0; fi
+          APP="$TARGET_BUILD_DIR/$WRAPPER_NAME"
+          codesign --force --sign - --entitlements "$PROJECT_DIR/Widgets/Widgets.entitlements" "$APP/Contents/PlugIns/PlannerWidgets.appex"
+          codesign --force --sign - --entitlements "$PROJECT_DIR/Planner/Planner.entitlements" "$APP"
+  PlannerWidgets:
+    type: app-extension
+    platform: macOS
+    sources: [Widgets, Shared]
+    info:
+      path: Widgets/Info.plist
+      properties:
+        CFBundleDisplayName: Daylit
+        CFBundleName: Daylit Widgets
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    entitlements:
+      path: Widgets/Widgets.entitlements
+      properties:
+        com.apple.security.app-sandbox: true
+        com.apple.security.temporary-exception.files.home-relative-path.read-write: [/Library/Application Support/Planner/]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.planner.mac.widgets
+    dependencies:
+      - sdk: WidgetKit.framework
+      - sdk: SwiftUI.framework
+  PlannerTests:
+    type: bundle.unit-test
+    platform: macOS
+    sources:
+      - Tests
+      - Shared
+      - Planner/AppModel.swift
+      - Planner/SyncService.swift
+      - path: ../shared/nlp-cases.json
+        buildPhase: resources
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.planner.mac.tests
+        GENERATE_INFOPLIST_FILE: YES
+schemes:
+  Planner:
+    build:
+      targets:
+        Planner: all
+        PlannerTests: [test]
+    test:
+      targets: [PlannerTests]

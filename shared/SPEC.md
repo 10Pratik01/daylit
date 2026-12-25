@@ -1,0 +1,143 @@
+# Daylit — shared spec (all platforms)
+
+One product, four clients: **macOS (Swift)**, **Android (Kotlin)**, **Windows (Rust)**, **Web (hub)**.
+Every client stores the same JSON document locally and can sync it with the web hub.
+
+## Screens (same on every platform)
+
+| Tab | Cards |
+|---|---|
+| **Today** | Today header (date, greeting, next up, completion ring, days to next year, year progress) · Clear your head (brain dump → "Sort it") · Top 3 · Today's plan (Morning / Afternoon / Evening timeline + quick add) · Water · Sleep · Move · Habits · The List · Streaks · Reading · Check-in (mood + energy) · One line a day · **Custom trackers** |
+| **Week** | Mon–Sun hour grid, now-line, week navigation, upcoming chips, natural-language add ("dentist tue 4pm") |
+| **Year** (labelled with the plan year, e.g. "2027") | Word of the year + tagline · "Plan with Claude" (copies a prompt) · Rate each area 1–10 · Life wheel radar · Goals with steps · Year in days heat-grid |
+| **Notes** | Note list + editor, pin, search |
+| **Me** | Name · Themes (8 looks + every color, glass, corners) · Card layout (show/hide/reorder) · Goals (water/sleep/move/reading) · Custom trackers · Environment & sync · Backup / restore |
+
+Card ids (for `prefs.cardOrder` / `prefs.hiddenCards`):
+`today, dump, top3, plan, water, sleep, move, habits, list, streaks, reading, checkin, oneline` and `tracker:<id>`.
+
+Layout (`prefs.layoutMode`, `prefs.cardOrder`, `prefs.cardPositions`): cards move only after the user turns on Arrange (a local, unsynced mode).
+- `fixed` (default): cards auto-arrange in `cardOrder`. Dropping card A on card B swaps A and B in the order. `cardOrder` holds every card id, hidden ones included.
+- `floating`: `cardPositions[id] = { "x": fraction of the Today width (0–1), "y": points from the top }`. Cards are placed in this order: the card just dropped first, then by y, then by x. Each card is clamped inside the width and pushed straight down until it no longer overlaps (gap 14) a card placed before it. A card with no stored spot takes the highest free column slot. After a drop, every card's settled spot is saved and `cardOrder` is set to reading order (top to bottom, then left to right). Switching to floating first saves the spots currently on screen, so nothing jumps.
+- Reset: `layoutMode = fixed`, `cardOrder = []`, `hiddenCards = []`, `cardPositions = {}`.
+- Android lists card names in a Rearrange sheet and writes `cardOrder`. It keeps `cardPositions` as they are.
+
+Life-wheel areas (fixed order): `Body, Mind, Work, Money, Love, Family, Fun, Growth`.
+
+## Environments
+
+- **Separate**: the client uses its own environment (`mac`, `android`, `windows`, `web`).
+- **Combined**: every client uses the shared environment `combined`.
+- Each environment is its own local file (`planner-<env>.json`), so switching mode never mixes data.
+- Sync can be **off** (local only) or **on** (server URL + username/password sign-in). The web hub shows any environment, separately or combined.
+
+## Data document (`planner-<env>.json`)
+
+Conventions: camelCase keys; dates are `"yyyy-MM-dd"` strings; times are minutes after midnight (`int`);
+`updatedAt` is Unix epoch **milliseconds**; weekdays are ISO `1=Mon … 7=Sun`; deleted records stay as tombstones (`deleted: true`).
+
+```jsonc
+{
+  "schema": 1,
+  "profile": { "name": "Alex", "updatedAt": 0 },
+  "prefs": {
+    "themeId": "ember", "custom": null,           // custom: {bg, surface, text, accent} hex strings
+    "glass": 0.06, "corner": 22,
+    "waterGoal": 8, "sleepGoal": 8, "moveGoal": 30, "readingGoal": 20, "book": "Atomic Habits",
+    "cardOrder": [], "hiddenCards": [], "layoutMode": "fixed", "cardPositions": {}, "planYear": null, "updatedAt": 0
+  },
+  "items":   [{ "id": "", "title": "", "date": "2026-12-15", "time": 990, "duration": 60,
+                "repeatDays": [], "doneDates": [], "updatedAt": 0, "deleted": false }],
+  "list":    [{ "id": "", "title": "", "done": false, "createdAt": 0, "updatedAt": 0, "deleted": false }],
+  "days":    [{ "id": "2026-12-15", "water": 5, "sleep": 7.5, "move": [10, 5], "pages": 10,
+                "mood": 4, "energy": 3, "line": "", "top3": [{ "text": "", "done": false }], "updatedAt": 0 }],
+  "habits":  [{ "id": "", "name": "", "days": [1,2,3,4,5,6,7], "doneDates": [], "updatedAt": 0, "deleted": false }],
+  "streaks": [{ "id": "", "name": "", "start": "2026-12-01", "updatedAt": 0, "deleted": false }],
+  "goals":   [{ "id": "", "year": 2027, "title": "", "steps": [{ "id": "", "title": "", "done": false }],
+                "updatedAt": 0, "deleted": false }],
+  "years":   [{ "id": "2027", "word": "STEADY", "tagline": "", "ratings": { "Body": 6 }, "updatedAt": 0 }],
+  "notes":   [{ "id": "", "title": "", "body": "", "pinned": false, "createdAt": 0, "updatedAt": 0, "deleted": false }],
+  "trackers":[{ "id": "", "name": "", "period": "week", "kind": "checklist",
+                "items": ["Call parents", "Clean room"], "goal": null, "unit": "",
+                "entries": { "2026-W51": { "checks": [0], "value": 0, "text": "" } },
+                "updatedAt": 0, "deleted": false }],
+  "projects":[{ "id": "", "name": "", "notes": "", "tasks": [{ "id": "", "title": "", "status": "todo" }],
+                "updatedAt": 0, "deleted": false }]
+}
+```
+- Project `tasks[].status`: `todo` | `doing` | `done`. Progress = done / total; the **current task** is the first `doing` one (at most one).
+
+- A plan item with `repeatDays` shows on every date ≥ `date` whose weekday is listed. Done state is always `doneDates`.
+- `days[].move` is the list of minute additions (so "Undo" pops the last one).
+- Tracker `period`: `day` (key `yyyy-MM-dd`), `week` (ISO week `yyyy-Www`), `month` (`yyyy-MM`).
+  `kind`: `checklist` (tick `items`), `counter` (+/- toward `goal`), `number` (enter a value), `text` (a line).
+- Unknown keys must be preserved where practical; missing keys take defaults.
+
+### Merge (used by sync and by app↔widget writes)
+
+For every array: union by `id`; when both sides have the id, keep the record with the larger `updatedAt`
+(tie → keep the incoming/remote one). `profile` and `prefs` follow the same rule. Merge is commutative enough
+for last-write-wins per record; concurrent edits to *different* fields of the same record keep only the newer record.
+
+## Day score (ring, year grid)
+
+`done / total` over: plan items occurring that day, non-empty Top 3 slots, habits due that day.
+Empty day → 0. Year-grid intensity = score (0 = empty square).
+
+## Accounts and sync API (implemented by the web hub)
+
+Accounts: a **username** (3–32 of `A–Z a–z 0–9 _ . -`, unique ignoring case) and a **password** (8+ characters) sign in.
+The **account name** (display name) is free text, need not be unique, and defaults to the username.
+The hub stores accounts and every environment's document in Postgres (Vercel Postgres / Neon via `DATABASE_URL`).
+Apps never store the password: signing in returns a device token kept in the OS keychain/keystore.
+
+```
+POST {server}/api/v1/login     { "username", "password", "platform": "mac", "deviceName": "…" }
+→ 200 { "token", "username", "displayName" }   401 wrong username or password   429 too many attempts
+POST {server}/api/v1/sync      Authorization: Bearer <token>
+{ "env": "combined" | "mac" | "android" | "windows" | "web", "deviceId": "...", "platform": "mac", "data": <document> }
+→ 200 { "data": <merged document>, "serverTime": <ms>, "account": { "username", "displayName" } }
+GET  {server}/api/v1/me        → { "username", "displayName" }
+PUT  {server}/api/v1/account   { "displayName" } → { "username", "displayName" }
+POST {server}/api/v1/logout    (revokes this device's token)
+→ 401 on any of these: token revoked / signed out → the app shows "Sign in again"
+```
+Server merges the incoming document into the stored one for that env (rules above) inside a row lock and returns the result;
+the client merges that result into its local copy (picking up edits made during the request) and saves.
+**Smart auto-sync (no Sync button needed):** after a local edit the client pushes once, a few seconds later.
+When nothing changed locally it does not push; it polls `GET {server}/api/v1/changes?env=<env>&since=<version>` (one indexed read,
+no write) every 60 s and only syncs when `changed` is true. Every sync reply carries `version`; the server skips the database write
+when a merge changes nothing.
+The hub address is built into each app (one constant, replaced by the real hosted URL); a dev override exists per platform.
+**Encryption:** the hub stores documents, account names, device names and Claude keys encrypted (AES-256-GCM, `DATA_KEY`).
+**Assistant:** `GET /api/v1/assistant` → `{enabled, hasKey, provider, model}`; `PUT /api/v1/assistant/key {apiKey, provider: "gemini"|"anthropic"}`
+(checked, then stored encrypted) → `{hasKey, provider, model, models:[{id, name, free, preview}]}`; `GET /api/v1/assistant/models` → `{model, models}`;
+`PUT /api/v1/assistant/model {model}` (Gemini only, must be in the key's list); `DELETE /api/v1/assistant/key`; `POST /api/v1/assistant/chat {env, today, messages:[{role, text}]}` → `{reply, changed, data?, version?}`.
+The server runs the user's own Claude with planner tools (projects, tasks, plan items, The List); when `changed`, merge `data`.
+**Offline first:** every edit is saved locally at once. A failed sync (offline, server down) changes nothing locally;
+the client retries every 30 s and on the next edit, and the merge brings both sides together when it gets through.
+
+## Week calendar: moving events, collisions, undo
+
+- A timed occurrence covers `[time, time + (duration ?? 45))` minutes on its date.
+- **Collision:** two timed occurrences on the same date whose ranges overlap (`a.start < b.end && b.start < a.end`).
+  Colliding events are both shown side by side (overlapping events share the column in lanes), outlined in red and labelled **Collision**.
+  The Week tab in the navigation bar shows a red ▲ while the current week (Mon–Sun containing today) has any collision.
+- **Moving:** drag a timed event to another day column and/or time. The time snaps to 15 minutes and is clamped so the event ends by 24:00.
+  One-off item: `date` and `time` change. Repeating item: `time` changes for the series. If the day changed, the old weekday in `repeatDays`
+  is replaced by the new one (no duplicates), and `date` moves back to the target date if the target is earlier than it.
+- **Undo:** every move first saves the item as it was. **Undo** (button in the Week header, also ⌘Z / Ctrl+Z on desktop) restores the
+  last saved copy with a fresh `updatedAt`. The stack is local to the open app (max 50) and is not synced.
+
+## Natural-language entry
+
+Shared test vectors: `shared/nlp-cases.json` (reference date **Tue 2026-12-15**). Every platform's parser must pass them.
+
+- time: `4pm`, `4:30pm`, `7:30 am`, `16:00`, `noon`, `midnight`
+- day: `today`, `tonight` (no time → 7pm), `tomorrow`, weekday names/abbreviations (next occurrence, today included),
+  `next <weekday>` (like the plain weekday, but never today), `jan 20` / `20 jan` / `january 20` (this year, or next year if already past)
+- repeat: `every mon wed fri`, `every day` / `daily`, `weekdays`, `weekends`
+- duration: `for 45 min`, `for 1h`, `for 2 hours`, `for 1.5h`, `for 1h30`
+- the rest is the title (connector words `at`, `on` removed, first letter capitalised)
+- "Sort it": a line with any day, time or repeat becomes a plan item; anything else goes to The List (title = the whole line, first letter capitalised). A duration alone does not make a plan item.
+- Quick add in a context with a default date (Today's plan, a week column) uses that date when no day is given.

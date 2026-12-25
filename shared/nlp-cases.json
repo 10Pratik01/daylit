@@ -1,0 +1,30 @@
+{
+  "ref": "2026-12-15",
+  "cases": [
+    { "input": "dentist tue 4pm", "expect": { "kind": "item", "title": "Dentist", "date": "2026-12-15", "time": 960, "duration": null, "repeatDays": [] } },
+    { "input": "gym every mon wed fri 7am", "expect": { "kind": "item", "title": "Gym", "date": "2026-12-15", "time": 420, "duration": null, "repeatDays": [1, 3, 5] } },
+    { "input": "buy flowers", "expect": { "kind": "list", "title": "Buy flowers", "date": null, "time": null, "duration": null, "repeatDays": [] } },
+    { "input": "walk for 30 min", "expect": { "kind": "list", "title": "Walk for 30 min", "date": null, "time": null, "duration": null, "repeatDays": [] } },
+    { "input": "team call thu 11am for 45 min", "expect": { "kind": "item", "title": "Team call", "date": "2026-12-17", "time": 660, "duration": 45, "repeatDays": [] } },
+    { "input": "date night sat 7:30pm", "expect": { "kind": "item", "title": "Date night", "date": "2026-12-19", "time": 1170, "duration": null, "repeatDays": [] } },
+    { "input": "mom's birthday jan 20", "expect": { "kind": "item", "title": "Mom's birthday", "date": "2027-01-20", "time": null, "duration": null, "repeatDays": [] } },
+    { "input": "call Mom sat 10am", "expect": { "kind": "item", "title": "Call Mom", "date": "2026-12-19", "time": 600, "duration": null, "repeatDays": [] } },
+    { "input": "lunch with Sam 1pm", "expect": { "kind": "item", "title": "Lunch with Sam", "date": "2026-12-15", "time": 780, "duration": null, "repeatDays": [] } },
+    { "input": "pilates every mon wed 8am", "expect": { "kind": "item", "title": "Pilates", "date": "2026-12-15", "time": 480, "duration": null, "repeatDays": [1, 3] } },
+    { "input": "walk every day 6pm for 30 min", "expect": { "kind": "item", "title": "Walk", "date": "2026-12-15", "time": 1080, "duration": 30, "repeatDays": [1, 2, 3, 4, 5, 6, 7] } },
+    { "input": "meeting tomorrow at noon", "expect": { "kind": "item", "title": "Meeting", "date": "2026-12-16", "time": 720, "duration": null, "repeatDays": [] } },
+    { "input": "read tonight", "expect": { "kind": "item", "title": "Read", "date": "2026-12-15", "time": 1140, "duration": null, "repeatDays": [] } },
+    { "input": "review next tue 9:15am", "expect": { "kind": "item", "title": "Review", "date": "2026-12-22", "time": 555, "duration": null, "repeatDays": [] } },
+    { "input": "standup weekdays 9:30 am", "expect": { "kind": "item", "title": "Standup", "date": "2026-12-15", "time": 570, "duration": null, "repeatDays": [1, 2, 3, 4, 5] } },
+    { "input": "brunch weekends 11am for 1.5h", "expect": { "kind": "item", "title": "Brunch", "date": "2026-12-15", "time": 660, "duration": 90, "repeatDays": [6, 7] } },
+    { "input": "deep work wed 9am for 2 hours", "expect": { "kind": "item", "title": "Deep work", "date": "2026-12-16", "time": 540, "duration": 120, "repeatDays": [] } },
+    { "input": "dinner on friday at 7pm for 1h30", "expect": { "kind": "item", "title": "Dinner", "date": "2026-12-18", "time": 1140, "duration": 90, "repeatDays": [] } },
+    { "input": "pay rent 1 jan", "expect": { "kind": "item", "title": "Pay rent", "date": "2027-01-01", "time": null, "duration": null, "repeatDays": [] } },
+    { "input": "dentist december 15th 3pm", "expect": { "kind": "item", "title": "Dentist", "date": "2026-12-15", "time": 900, "duration": null, "repeatDays": [] } },
+    { "input": "party dec 10", "expect": { "kind": "item", "title": "Party", "date": "2027-12-10", "time": null, "duration": null, "repeatDays": [] } },
+    { "input": "sync 16:00 fri", "expect": { "kind": "item", "title": "Sync", "date": "2026-12-18", "time": 960, "duration": null, "repeatDays": [] } },
+    { "input": "late call midnight", "expect": { "kind": "item", "title": "Late call", "date": "2026-12-15", "time": 0, "duration": null, "repeatDays": [] } },
+    { "input": "standup 9am", "defaultDate": "2026-12-18", "expect": { "kind": "item", "title": "Standup", "date": "2026-12-18", "time": 540, "duration": null, "repeatDays": [] } },
+    { "input": "  ", "expect": null }
+  ]
+}
