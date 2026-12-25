@@ -117,8 +117,8 @@ fun MeScreen(d: PlannerData, dev: DeviceSettings, status: String) {
         horizontalArrangement = Arrangement.spacedBy(12.dp), verticalItemSpacing = 12.dp,
     ) {
         item { ProfileCard(d) }
-        item { LookCard(d) }
         item { EnvironmentCard(dev, status) }
+        item { LookCard(d) }
         item { AssistantCard(dev) }
         item { LayoutCard(d) }
         item { GoalPrefsCard(d) }

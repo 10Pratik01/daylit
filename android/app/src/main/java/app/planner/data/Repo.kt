@@ -236,6 +236,7 @@ object Repo {
         val base = raw.trim().trimEnd('/')
         val u = runCatching { URL(base) }.getOrNull()
         if (u == null || u.host.isNullOrEmpty() || u.protocol !in setOf("http", "https")) return Result.failure(IllegalArgumentException("Add the website address, like https://your-planner.vercel.app"))
+        if (u.host.lowercase().startsWith("your-planner")) return Result.failure(IllegalArgumentException("This build has no Daylit website address yet (set planner.hubUrl in gradle.properties)."))
         if (u.protocol == "http" && u.host !in setOf("localhost", "127.0.0.1", "10.0.2.2")) return Result.failure(IllegalArgumentException("Use https for remote servers"))
         return Result.success(base)
     }

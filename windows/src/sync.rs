@@ -6,7 +6,7 @@ use std::sync::mpsc::{channel, Receiver, Sender};
 const SERVICE: &str = "app.planner.sync";
 
 /// The hosted Planner website. Replace with your deployment's address before building a release.
-pub const HUB_URL: &str = "https://YOUR-PLANNER.vercel.app";
+pub const HUB_URL: &str = "https://daylit-website.vercel.app";
 /// The hub every request goes to; `PLANNER_HUB_URL` overrides it for development and tests.
 pub fn hub() -> String { std::env::var("PLANNER_HUB_URL").ok().filter(|s| !s.trim().is_empty()).unwrap_or_else(|| HUB_URL.to_string()) }
 
@@ -238,7 +238,7 @@ mod tests {
     fn refuses_plain_http_remote() {
         let mut sy = Syncer::new();
         assert_eq!(sy.start("http://evil.example", Some("t".into()), "windows", "d", &PlannerData::default()).unwrap_err(), "Use https for remote servers");
-        assert!(sy.start(HUB_URL, Some("t".into()), "windows", "d", &PlannerData::default()).is_err(), "placeholder hub must be refused");
+        assert!(sy.start("https://YOUR-PLANNER.vercel.app", Some("t".into()), "windows", "d", &PlannerData::default()).is_err(), "placeholder hub must be refused");
         assert_eq!(sy.start("", Some("t".into()), "windows", "d", &PlannerData::default()).unwrap_err(), "This build has no Daylit website address yet (set HUB_URL in sync.rs, or PLANNER_HUB_URL).");
     }
 

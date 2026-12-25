@@ -36,6 +36,6 @@
 	<key>NSHumanReadableCopyright</key>
 	<string></string>
 	<key>PlannerHubURL</key>
-	<string>https://YOUR-PLANNER.vercel.app</string>
+	<string>https://daylit-website.vercel.app</string>
 </dict>
 </plist>

@@ -26,7 +26,7 @@ targets:
     info:
       path: Planner/Info.plist
       properties:
-        PlannerHubURL: https://YOUR-PLANNER.vercel.app   # the hosted backend; replace with your URL before release
+        PlannerHubURL: https://daylit-website.vercel.app   # the hosted backend; replace with your URL before release
         CFBundleDisplayName: Daylit
         CFBundleName: Daylit
         CFBundleURLTypes:

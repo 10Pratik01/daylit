@@ -130,6 +130,7 @@ extension SyncService {
         guard let base = URL(string: text), let scheme = base.scheme, ["http", "https"].contains(scheme), base.host() != nil else {
             throw HubError(message: "Add the website address, like https://your-planner.vercel.app")
         }
+        if (base.host() ?? "").lowercased().hasPrefix("your-planner") { throw HubError(message: "This build has no Daylit website address yet (set PlannerHubURL in project.yml).") }
         if scheme == "http", !["localhost", "127.0.0.1"].contains(base.host() ?? "") { throw HubError(message: "Use https for remote servers") }
         return base
     }
