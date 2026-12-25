@@ -1,13 +1,18 @@
 import SwiftUI
 import AppKit
 
-/// An event being dragged: where it started and the pointer's travel so far.
+/// An event being dragged: the item, where its block started (grid coordinates), the pointer's travel and the drop slot.
 private struct EventDrag: Equatable {
-    var id: String
+    var item: PlanItem
     var day: String
+    var origin: CGPoint          // block's top-left in the week grid
+    var size: CGSize
     var offset: CGSize
     var target: (day: String, minutes: Int)?
-    static func == (a: EventDrag, b: EventDrag) -> Bool { a.id == b.id && a.offset == b.offset }
+    var id: String { item.id }
+    static func == (a: EventDrag, b: EventDrag) -> Bool {
+        a.id == b.id && a.offset == b.offset && a.target?.day == b.target?.day && a.target?.minutes == b.target?.minutes
+    }
 }
 
 struct WeekView: View {
@@ -161,8 +166,9 @@ struct WeekView: View {
                         }
                         HStack(spacing: 0) {
                             Color.clear.frame(width: gutter)
-                            ForEach(days, id: \.self) { d in column(d, today: k, days: days).zIndex(drag?.day == d ? 1 : 0) }
+                            ForEach(days, id: \.self) { d in column(d, today: k, days: days) }
                         }
+                        dragLayer(days: days)
                     }
                     .coordinateSpace(.named("weekgrid"))
                     .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { gridWidth = $0 }
@@ -188,31 +194,27 @@ struct WeekView: View {
                     let start = CGFloat(it.time ?? 0) / 60 * hourH
                     let h = max(26, CGFloat(it.duration ?? 45) / 60 * hourH - 3)
                     let moving = drag?.id == it.id && drag?.day == d
-                    let off = moving ? drag!.offset : .zero
+                    let x = 3 + CGFloat(lane) * w
+                    // While dragging, the original stays put (dimmed) so the gesture keeps its view; the floating copy is in dragLayer.
                     EventBlock(item: it, day: d, compact: h < 40, collision: clashes.contains(it.id)) { editing = it }
                         .frame(width: w - 3, height: h)
-                        .overlay(alignment: .topLeading) {
-                            if moving, let tg = drag?.target {
-                                Text("\(DateKey.weekdayShort[DateKey.weekday(tg.day) - 1]) \(DateKey.timeLabel(tg.minutes))")
-                                    .font(Fonts.label(10)).foregroundStyle(t.onAccent)
-                                    .padding(.horizontal, 7).padding(.vertical, 3)
-                                    .background(Capsule().fill(t.accent)).offset(y: -22).fixedSize()
-                            }
-                        }
-                        .shadow(color: .black.opacity(moving ? 0.35 : 0), radius: 10, y: 4)
-                        .offset(x: 3 + CGFloat(lane) * w + off.width, y: start + 1 + off.height)
-                        .zIndex(moving ? 1 : 0)
+                        .opacity(moving ? 0.28 : 1)
+                        .offset(x: x, y: start + 1)
                         .gesture(
                             DragGesture(minimumDistance: 4, coordinateSpace: .named("weekgrid"))
                                 .onChanged { v in
                                     if drag == nil { NSApp.keyWindow?.makeFirstResponder(nil) }   // so ⌘Z right after a drag undoes it
-                                    drag = EventDrag(id: it.id, day: d, offset: v.translation, target: target(it, from: d, start: start, v, days))
+                                    let colX = gutter + CGFloat(days.firstIndex(of: d) ?? 0) * ((gridWidth - gutter) / 7)
+                                    drag = EventDrag(item: it, day: d, origin: CGPoint(x: colX + x, y: start + 1), size: CGSize(width: w - 3, height: h),
+                                                     offset: v.translation, target: target(it, from: d, start: start, v, days))
                                 }
                                 .onEnded { v in
-                                    if let tg = target(it, from: d, start: start, v, days) {
-                                        withAnimation(.snappy) { model.moveItem(it.id, from: d, to: tg.day, minutes: tg.minutes) }
+                                    // Drop exactly where the slot was shown: no snap-back, no second animation.
+                                    var tx = Transaction(); tx.disablesAnimations = true
+                                    withTransaction(tx) {
+                                        if let tg = target(it, from: d, start: start, v, days) { model.moveItem(it.id, from: d, to: tg.day, minutes: tg.minutes) }
+                                        drag = nil
                                     }
-                                    drag = nil
                                 }
                         )
                 }
@@ -237,6 +239,38 @@ struct WeekView: View {
         }
         .frame(maxWidth: .infinity)
         .frame(height: hourH * 24)
+    }
+
+    /// The drag's visuals, above every column: a dashed drop slot that glides between 15-minute positions (labelled with the
+    /// day and time it will land on) and the event itself, lifted, following the pointer across days.
+    @ViewBuilder
+    func dragLayer(days: [String]) -> some View {
+        if let dr = drag {
+            let colW = (gridWidth - gutter) / 7
+            if let tg = dr.target, let i = days.firstIndex(of: tg.day) {
+                let sy = CGFloat(tg.minutes) / 60 * hourH + 1
+                RoundedRectangle(cornerRadius: 8)
+                    .fill(t.accent.opacity(0.16))
+                    .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(t.accent, style: StrokeStyle(lineWidth: 2, dash: [6, 4])))
+                    .overlay(alignment: .topLeading) {
+                        Text("\(DateKey.weekdayShort[DateKey.weekday(tg.day) - 1]) \(DateKey.timeLabel(tg.minutes))")
+                            .font(Fonts.label(11)).foregroundStyle(t.onAccent)
+                            .padding(.horizontal, 8).padding(.vertical, 3)
+                            .background(Capsule().fill(t.accent)).fixedSize()
+                            .offset(x: 4, y: sy < 26 ? dr.size.height + 4 : -24)
+                    }
+                    .frame(width: colW - 6, height: dr.size.height)
+                    .offset(x: gutter + CGFloat(i) * colW + 3, y: sy)
+                    .animation(.snappy(duration: 0.14), value: "\(tg.day) \(tg.minutes)")
+                    .allowsHitTesting(false)
+            }
+            EventBlock(item: dr.item, day: dr.day, compact: dr.size.height < 40, collision: false) {}
+                .frame(width: dr.size.width, height: dr.size.height)
+                .scaleEffect(1.04)
+                .shadow(color: .black.opacity(0.45), radius: 16, y: 8)
+                .offset(x: dr.origin.x + dr.offset.width, y: dr.origin.y + dr.offset.height)
+                .allowsHitTesting(false)
+        }
     }
 
     /// Day under the pointer and the block's new start time (snapped exactly as the move will be).
