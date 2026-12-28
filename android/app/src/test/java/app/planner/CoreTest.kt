@@ -26,6 +26,7 @@ class NLParserTest {
             assertEquals(input, x["time"]!!.jsonPrimitive.intOrNull, p.time)
             assertEquals(input, x["duration"]!!.jsonPrimitive.intOrNull, p.duration)
             assertEquals(input, x["repeatDays"]!!.jsonArray.map { it.jsonPrimitive.int }, p.repeatDays)
+            assertEquals(input, x["endDate"]?.jsonPrimitive?.contentOrNull, p.endDate)
         }
     }
 }
@@ -120,5 +121,43 @@ class CoreTest {
         val h = Habit(name = "Read", days = listOf(1, 2, 3, 4, 5), doneDates = listOf("2026-12-11", "2026-12-14", "2026-12-15"))
         assertEquals(3, h.streak("2026-12-15"))
         assertEquals(3, h.streak("2026-12-16"))
+    }
+
+    @Test fun multiDayItemsAndYearNumbers() {
+        val trip = PlanItem(title = "Trip", date = "2026-12-28", endDate = "2026-12-30")
+        assertEquals(listOf(false, true, true, false), listOf("2026-12-27", "2026-12-28", "2026-12-30", "2026-12-31").map { trip.occurs(it) })
+        val gym = PlanItem(title = "Gym", date = "2026-12-01", repeatDays = listOf(1), endDate = "2026-12-31")
+        assertTrue(gym.occurs("2026-12-28")); assertFalse(gym.occurs("2027-01-04"))
+        val m = trip.moved("2026-12-29", "2027-01-01", 600)
+        assertEquals(listOf("2026-12-31", "2027-01-02"), listOf(m.date, m.endDate))
+        val d = PlannerData(days = listOf(DayLog(id = "2025-03-01", water = 8, sleep = 7.0, pages = 20), DayLog(id = "2025-03-02", water = 4, sleep = 8.0)),
+            habits = listOf(Habit(name = "Run", doneDates = listOf("2025-03-01", "2025-03-02", "2026-01-01"))))
+        val s = d.yearStats(2025, "2026-12-28")
+        assertEquals(listOf(12, 20, 2), listOf(s.water, s.pages, s.habitChecks)); assertEquals(7.5, s.avgSleep!!, 0.001)
+    }
+
+    @Test fun habitOrderGraphLevelAndMultiDay() {
+        var d = PlannerData(habits = listOf(
+            Habit(id = "a", name = "A", doneDates = listOf("2026-12-28")),
+            Habit(id = "b", name = "B", doneDates = listOf("2026-12-28"), order = 0.0),
+            Habit(id = "c", name = "C", days = listOf(2)),
+            Habit(id = "x", name = "X", deleted = true, order = -5.0)))
+        assertEquals(listOf("a", "b", "c"), d.liveHabits.map { it.id })
+        d = d.copy(habits = d.habits.map { if (it.id == "a") it.copy(order = 1.0) else it })
+        assertEquals(listOf("b", "a", "c"), d.liveHabits.map { it.id })
+        assertEquals(4, d.habitLevel("2026-12-28"))
+        d = d.copy(habits = d.habits.map { if (it.id == "b") it.copy(doneDates = emptyList()) else it })
+        assertEquals(2, d.habitLevel("2026-12-28"))
+        assertEquals(0, d.habitLevel("2026-12-29"))
+        val trip = PlanItem(title = "Trip", date = "2026-12-28", endDate = "2026-12-30")
+        assertTrue(trip.isMultiDay)
+        assertFalse(trip.copy(repeatDays = listOf(1)).isMultiDay)
+    }
+
+    @Test fun explicitNullFieldsStillLoad() {
+        val d = PlannerData.load("""{"items":[{"id":"a","title":"A","date":"2026-12-28","endDate":null,"time":null,"duration":null,"repeatDays":[],"doneDates":[],"updatedAt":1,"deleted":false}],
+            "habits":[{"id":"h","name":"H","days":[1],"doneDates":[],"updatedAt":1,"deleted":false,"order":null}]}""")
+        assertEquals(1, d.items.size)
+        assertEquals(1, d.habits.size)
     }
 }

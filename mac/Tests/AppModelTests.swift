@@ -22,6 +22,19 @@ final class AppModelTests: XCTestCase {
         XCTAssertEqual(m.data.list.map(\.title), ["Buy flowers"])
     }
 
+    func testDeviceLookStaysOnThisDevice() {
+        let m = AppModel()
+        m.updateLook { $0.themeId = "ocean" }
+        XCTAssertEqual(m.data.prefs.themeId, "ocean", "no own look: the shared look changes")
+        m.setOwnLook(true)
+        m.updateLook { $0.themeId = "forest"; $0.corner = 10 }
+        XCTAssertEqual(m.data.prefs.themeId, "ocean", "own look: synced prefs untouched")
+        XCTAssertEqual(m.lookPrefs.themeId, "forest")
+        XCTAssertEqual(Store.loadDevice().look?.corner, 10, "saved with the device settings")
+        m.setOwnLook(false)
+        XCTAssertEqual(m.lookPrefs.themeId, "ocean")
+    }
+
     func testToggleBumpsUpdatedAt() throws {
         let m = AppModel()
         m.add(\.items, PlanItem(id: "x", title: "A", date: "2026-12-15", updatedAt: 1))

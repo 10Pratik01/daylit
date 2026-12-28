@@ -1,11 +1,11 @@
 import SwiftUI
 
 enum Cards {
-    static let defaults = ["today", "dump", "top3", "plan", "water", "sleep", "move", "habits", "reading", "checkin", "list", "streaks", "oneline", "projects"]
+    static let defaults = ["today", "dump", "top3", "plan", "water", "sleep", "move", "habits", "reading", "checkin", "list", "streaks", "oneline", "projects", "record"]
     static let names: [String: String] = [
         "today": "Today", "dump": "Clear your head", "top3": "Top 3", "plan": "Today's plan", "water": "Water", "sleep": "Sleep",
         "move": "Move", "habits": "Habits", "reading": "Reading", "checkin": "Check-in", "list": "The List", "streaks": "Streaks",
-        "oneline": "One line a day", "projects": "Projects",
+        "oneline": "One line a day", "projects": "Projects", "record": "Day record",
     ]
     static func span(_ id: String, columns: Int) -> Int {
         switch id {
@@ -57,6 +57,7 @@ struct TodayView: View {
                                   : AnyLayout(Masonry(columns: cols, spacing: gap))
             ScrollView {
                 VStack(alignment: .trailing, spacing: 12) {
+                    DayNav().frame(maxWidth: .infinity, alignment: .leading)
                     ArrangeBar(editing: $editing, floating: floating, setFloating: { setFloating($0, cols: cols) }, reset: reset)
                     layout {
                         ForEach(ids, id: \.self) { id in
@@ -173,6 +174,7 @@ struct TodayView: View {
         case "streaks": StreaksCard()
         case "oneline": OneLineCard()
         case "projects": ProjectsCard()
+        case "record": RecordCard()
         default:
             if id.hasPrefix("tracker:"), let tr = model.data.liveTrackers.first(where: { "tracker:\($0.id)" == id }) {
                 TrackerCard(tracker: tr)
@@ -245,7 +247,7 @@ struct HeroCard: View {
     @Environment(\.theme) private var t
 
     var body: some View {
-        let d = model.data, k = model.today, now = model.now
+        let d = model.data, k = model.day, now = model.now
         let frac = d.scoreFraction(on: k)
         let year = DateKey.cal.component(.year, from: now)
         let daysLeft = DateKey.daysBetween(k, String(format: "%04d-01-01", year + 1))
@@ -392,7 +394,7 @@ struct Top3Card: View {
     @Environment(\.theme) private var t
 
     var body: some View {
-        let k = model.today
+        let k = model.day
         let slots = model.data.day(k).top3
         let filled = slots.filter { !$0.text.isEmpty }
         Card(title: "Top 3", icon: "flag.fill", trailing: { Text("\(filled.filter(\.done).count)/\(max(filled.count, 3))") }) {
@@ -426,7 +428,7 @@ struct PlanCard: View {
     @State private var editing: PlanItem?
 
     var body: some View {
-        let k = model.today
+        let k = model.day
         let items = model.data.items(on: k)
         let sections: [(String, [PlanItem])] = [
             ("Anytime", items.filter { $0.time == nil }),

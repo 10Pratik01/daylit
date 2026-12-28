@@ -63,9 +63,13 @@ pub struct PlanItem {
     #[serde(skip_serializing_if = "Option::is_none")] pub time: Option<i32>,
     #[serde(skip_serializing_if = "Option::is_none")] pub duration: Option<i32>,
     pub repeat_days: Vec<u32>, pub done_dates: Vec<String>, pub updated_at: i64, pub deleted: bool,
+    /// Last day (inclusive) for a multi-day item, or the day a repeat stops. None = single day / repeats forever.
+    #[serde(skip_serializing_if = "Option::is_none")] pub end_date: Option<String>,
+    /// When it was added (ms), for Today's Day record.
+    #[serde(skip_serializing_if = "Option::is_none")] pub created_at: Option<i64>,
 }
 impl Default for PlanItem {
-    fn default() -> Self { Self { id: new_id(), title: String::new(), date: None, time: None, duration: None, repeat_days: vec![], done_dates: vec![], updated_at: now_ms(), deleted: false } }
+    fn default() -> Self { Self { id: new_id(), title: String::new(), date: None, time: None, duration: None, repeat_days: vec![], done_dates: vec![], updated_at: now_ms(), deleted: false, end_date: None, created_at: None } }
 }
 record!(PlanItem);
 
@@ -100,9 +104,13 @@ record!(DayLog);
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(default, rename_all = "camelCase")]
-pub struct Habit { pub id: String, pub name: String, pub days: Vec<u32>, pub done_dates: Vec<String>, pub updated_at: i64, pub deleted: bool }
+pub struct Habit {
+    pub id: String, pub name: String, pub days: Vec<u32>, pub done_dates: Vec<String>, pub updated_at: i64, pub deleted: bool,
+    /// rank in the habit list (v1.2); None sorts by list position
+    #[serde(skip_serializing_if = "Option::is_none")] pub order: Option<f64>,
+}
 impl Default for Habit {
-    fn default() -> Self { Self { id: new_id(), name: String::new(), days: (1..=7).collect(), done_dates: vec![], updated_at: now_ms(), deleted: false } }
+    fn default() -> Self { Self { id: new_id(), name: String::new(), days: (1..=7).collect(), done_dates: vec![], updated_at: now_ms(), deleted: false, order: None } }
 }
 record!(Habit);
 

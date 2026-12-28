@@ -47,12 +47,15 @@ import kotlin.math.sin
 
 @Composable
 fun YearScreen(d: PlannerData) {
-    val y = d.planYear
+    var viewYear by remember { mutableStateOf<Int?>(null) }
+    val y = viewYear ?: d.planYear
     LazyVerticalStaggeredGrid(
         columns = StaggeredGridCells.Adaptive(360.dp),
         contentPadding = PaddingValues(start = 14.dp, end = 14.dp, bottom = 24.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp), verticalItemSpacing = 12.dp,
     ) {
+        item(span = StaggeredGridItemSpan.FullLine) { YearNav(y, d.planYear) { viewYear = it } }
+        if (y <= Repo.today.take(4).toInt()) item(span = StaggeredGridItemSpan.FullLine) { YearNumbersCard(d, y) }
         item { WordCard(d, y) }
         item { WheelCard(d, y) }
         item { RateCard(d, y) }

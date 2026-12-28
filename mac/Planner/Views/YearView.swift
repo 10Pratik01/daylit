@@ -3,11 +3,14 @@ import AppKit
 
 struct YearView: View {
     @Environment(AppModel.self) private var model
+    @State private var viewYear: Int? = nil
 
     var body: some View {
-        let y = model.data.planYear
+        let y = viewYear ?? model.data.planYear
         ScrollView {
             VStack(spacing: 14) {
+                YearNav(year: $viewYear)
+                if y <= (Int(model.today.prefix(4)) ?? y) { YearNumbersCard(year: y) }
                 HStack(alignment: .top, spacing: 14) {
                     VStack(spacing: 14) {
                         WordCard(year: y)
@@ -19,7 +22,7 @@ struct YearView: View {
                 HStack(alignment: .top, spacing: 14) {
                     GoalsCard(year: y).frame(maxWidth: .infinity)
                 }
-                YearGridCard()
+                YearGridCard(forYear: y)
             }
             .padding(.horizontal, 22).padding(.bottom, 28)
         }
@@ -256,10 +259,11 @@ struct YearGridCard: View {
     @Environment(AppModel.self) private var model
     @Environment(\.theme) private var t
     @State private var hover: String?
+    var forYear: Int? = nil
 
     var body: some View {
         let k = model.today
-        let year = Int(k.prefix(4)) ?? 2026
+        let year = min(forYear ?? Int(k.prefix(4)) ?? 2026, Int(k.prefix(4)) ?? 2026)
         let first = String(format: "%04d-01-01", year)
         let start = DateKey.weekStart(first)
         let weeks = (DateKey.daysBetween(start, String(format: "%04d-12-31", year)) / 7) + 1

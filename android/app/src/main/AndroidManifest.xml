@@ -28,6 +28,10 @@
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_habits" />
         </receiver>
+        <receiver android:name=".widget.HabitGraphWidgetReceiver" android:exported="true" android:label="Daylit · Habit graph">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_habitgraph" />
+        </receiver>
         <receiver android:name=".widget.UpNextWidgetReceiver" android:exported="true" android:label="Daylit · Up next">
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_upnext" />

@@ -76,6 +76,10 @@ struct PlanItem: Record, Equatable {
     var doneDates: [String] = []
     var updatedAt: Int64 = nowMs()
     var deleted = false
+    /// Last day (inclusive) for an item that spans several days, or the day a repeat stops. nil = single day / repeats forever.
+    var endDate: String? = nil
+    /// When it was added (ms); lets Today's Day record show "added that day".
+    var createdAt: Int64? = nil
 }
 
 struct ListItem: Record, Equatable {
@@ -112,6 +116,7 @@ struct Habit: Record, Equatable {
     var doneDates: [String] = []
     var updatedAt: Int64 = nowMs()
     var deleted = false
+    var order: Double? = nil    // rank in the habit list (v1.2); nil sorts by list position
 }
 
 struct Streak: Record, Equatable {

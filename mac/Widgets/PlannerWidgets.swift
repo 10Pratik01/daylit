@@ -8,6 +8,7 @@ struct PlannerWidgets: WidgetBundle {
         TodayWidget()
         WaterWidget()
         HabitsWidget()
+        HabitGraphWidget()
         UpNextWidget()
     }
 }
@@ -17,14 +18,15 @@ struct PlannerWidgets: WidgetBundle {
 struct PlannerEntry: TimelineEntry {
     let date: Date
     let data: PlannerData
-    var theme: Theme { Theme(data.prefs) }
+    var device = DeviceSettings()
+    var theme: Theme { Theme(data.lookPrefs(device)) }
     var today: String { DateKey.key(date) }
 }
 
 struct PlannerProvider: TimelineProvider {
     static func current(_ date: Date = Date()) -> PlannerEntry {
-        let env = Store.loadDevice().env
-        return PlannerEntry(date: date, data: Store.load(env: env) ?? PlannerData())
+        let device = Store.loadDevice()
+        return PlannerEntry(date: date, data: Store.load(env: device.env) ?? PlannerData(), device: device)
     }
     func placeholder(in context: Context) -> PlannerEntry { PlannerEntry(date: Date(), data: PlannerData()) }
     func getSnapshot(in context: Context, completion: @escaping (PlannerEntry) -> Void) { completion(Self.current()) }
@@ -301,6 +303,96 @@ struct HabitsWidgetView: View {
                 .buttonStyle(.plain)
             }
             Spacer(minLength: 0)
+        }
+    }
+}
+
+// MARK: Habit graph
+
+struct HabitGraphWidget: Widget {
+    var body: some WidgetConfiguration {
+        StaticConfiguration(kind: "habitgraph", provider: PlannerProvider()) { e in
+            HabitGraphView(e: e).containerBackground(for: .widget) { WidgetBG(t: e.theme) }
+        }
+        .configurationDisplayName("Habit graph")
+        .description("Every day as a square, like GitHub: the brighter, the more habits you did.")
+        .supportedFamilies([.systemSmall, .systemMedium, .systemLarge])
+    }
+}
+
+struct HabitGraphView: View {
+    @Environment(\.widgetFamily) private var family
+    let e: PlannerEntry
+    var body: some View {
+        let t = e.theme, k = e.today, d = e.data
+        let weeks = family == .systemSmall ? 9 : 20
+        let first = DateKey.add(-7 * (weeks - 1), to: DateKey.weekStart(k))
+        let cols = (0..<weeks).map { w in (0..<7).map { DateKey.add(w * 7 + $0, to: first) } }
+        let checks = d.liveHabits.reduce(0) { n, h in n + h.doneDates.filter { $0 >= first && $0 <= k }.count }
+        VStack(alignment: .leading, spacing: 7) {
+            HStack {
+                WLabel(text: family == .systemSmall ? "Habits" : "Habit graph", t: t)
+                Spacer()
+                Text("\(checks) check-ins").font(Fonts.label(9)).foregroundStyle(t.muted)
+            }
+            HeatGrid(cols: cols, today: k, t: t, gap: family == .systemSmall ? 2.5 : 3) { d.habitLevel(on: $0) }
+                .frame(maxHeight: family == .systemLarge ? 120 : .infinity)
+            if family != .systemSmall {
+                HStack(spacing: 4) {
+                    Text(DateKey.date(first)?.formatted(.dateTime.month(.abbreviated).day()) ?? "").font(Fonts.label(8)).foregroundStyle(t.muted)
+                    Spacer()
+                    Text("Less").font(Fonts.label(8)).foregroundStyle(t.muted)
+                    ForEach(0..<5, id: \.self) { l in RoundedRectangle(cornerRadius: 2).fill(HeatGrid.shade(l, t)).frame(width: 8, height: 8) }
+                    Text("More").font(Fonts.label(8)).foregroundStyle(t.muted)
+                }
+            }
+            if family == .systemLarge {
+                // one strip per habit: the last 3 weeks
+                let recent = (0..<21).map { DateKey.add($0 - 20, to: k) }
+                ForEach(d.liveHabits.prefix(6)) { h in
+                    HStack(spacing: 6) {
+                        Text(h.name).font(Fonts.body(11, .semibold)).foregroundStyle(t.text).lineLimit(1).frame(width: 96, alignment: .leading)
+                        HStack(spacing: 2) {
+                            ForEach(recent, id: \.self) { day in
+                                RoundedRectangle(cornerRadius: 2)
+                                    .fill(h.doneDates.contains(day) ? t.accent : t.text.opacity(h.isDue(on: day) ? 0.1 : 0.04))
+                                    .aspectRatio(1, contentMode: .fit)
+                            }
+                        }
+                        Text("\(h.streak(upTo: k))d").font(Fonts.label(9)).foregroundStyle(t.muted).frame(width: 26, alignment: .trailing)
+                    }
+                }
+            }
+            Spacer(minLength: 0)
+        }
+    }
+}
+
+/// Weeks as columns, Monday…Sunday down; future days are left empty.
+struct HeatGrid: View {
+    let cols: [[String]]
+    let today: String
+    let t: Theme
+    var gap: CGFloat = 3
+    let level: (String) -> Int
+    static func shade(_ l: Int, _ t: Theme) -> Color { l == 0 ? t.text.opacity(0.09) : t.accent.opacity([0.3, 0.5, 0.75, 1][min(3, l - 1)]) }
+    var body: some View {
+        GeometryReader { g in
+            let n = CGFloat(cols.count)
+            let side = max(2, min((g.size.width - gap * (n - 1)) / n, (g.size.height - gap * 6) / 7))
+            HStack(alignment: .top, spacing: gap) {
+                ForEach(cols.indices, id: \.self) { c in
+                    VStack(spacing: gap) {
+                        ForEach(cols[c], id: \.self) { day in
+                            RoundedRectangle(cornerRadius: side * 0.25)
+                                .fill(day > today ? .clear : Self.shade(level(day), t))
+                                .overlay { if day == today { RoundedRectangle(cornerRadius: side * 0.25).strokeBorder(t.text.opacity(0.7), lineWidth: 1) } }
+                                .frame(width: side, height: side)
+                        }
+                    }
+                }
+            }
+            .frame(width: g.size.width, height: g.size.height)
         }
     }
 }

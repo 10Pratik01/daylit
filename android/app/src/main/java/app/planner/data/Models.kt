@@ -70,6 +70,10 @@ interface Record {
     val doneDates: List<String> = emptyList(),
     override val updatedAt: Long = nowMs(),
     val deleted: Boolean = false,
+    /** Last day (inclusive) for a multi-day item, or the day a repeat stops; null = single day / repeats forever. */
+    val endDate: String? = null,
+    /** When it was added (ms), for Today's Day record. */
+    val createdAt: Long? = null,
 ) : Record
 
 @Serializable data class ListItem(
@@ -103,6 +107,7 @@ interface Record {
     val doneDates: List<String> = emptyList(),
     override val updatedAt: Long = nowMs(),
     val deleted: Boolean = false,
+    val order: Double? = null,   // rank in the habit list (v1.2); null sorts by list position
 ) : Record
 
 @Serializable data class Streak(

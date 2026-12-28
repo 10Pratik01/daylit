@@ -25,6 +25,21 @@
     { "input": "sync 16:00 fri", "expect": { "kind": "item", "title": "Sync", "date": "2026-12-18", "time": 960, "duration": null, "repeatDays": [] } },
     { "input": "late call midnight", "expect": { "kind": "item", "title": "Late call", "date": "2026-12-15", "time": 0, "duration": null, "repeatDays": [] } },
     { "input": "standup 9am", "defaultDate": "2026-12-18", "expect": { "kind": "item", "title": "Standup", "date": "2026-12-18", "time": 540, "duration": null, "repeatDays": [] } },
-    { "input": "  ", "expect": null }
+    { "input": "  ", "expect": null },
+    { "input": "2pm to 3:30pm task", "expect": {"kind": "item", "title": "Task", "date": "2026-12-15", "endDate": null, "time": 840, "duration": 90, "repeatDays": []} },
+    { "input": "3 days task 1:30 to 2:30", "expect": {"kind": "item", "title": "Task", "date": "2026-12-15", "endDate": "2026-12-17", "time": 810, "duration": 60, "repeatDays": []} },
+    { "input": "meeting 2-3pm", "expect": {"kind": "item", "title": "Meeting", "date": "2026-12-15", "endDate": null, "time": 840, "duration": 60, "repeatDays": []} },
+    { "input": "call 2pm-3:30pm tomorrow", "expect": {"kind": "item", "title": "Call", "date": "2026-12-16", "endDate": null, "time": 840, "duration": 90, "repeatDays": []} },
+    { "input": "from 9 to 5pm work", "expect": {"kind": "item", "title": "Work", "date": "2026-12-15", "endDate": null, "time": 540, "duration": 480, "repeatDays": []} },
+    { "input": "11 to 1pm lunch", "expect": {"kind": "item", "title": "Lunch", "date": "2026-12-15", "endDate": null, "time": 660, "duration": 120, "repeatDays": []} },
+    { "input": "dentist 10am to 2", "expect": {"kind": "item", "title": "Dentist", "date": "2026-12-15", "endDate": null, "time": 600, "duration": 240, "repeatDays": []} },
+    { "input": "11:30 to 1 lunch", "expect": {"kind": "item", "title": "Lunch", "date": "2026-12-15", "endDate": null, "time": 690, "duration": 90, "repeatDays": []} },
+    { "input": "16:00 till 17:30 review", "expect": {"kind": "item", "title": "Review", "date": "2026-12-15", "endDate": null, "time": 960, "duration": 90, "repeatDays": []} },
+    { "input": "read pages 10 to 20", "expect": {"kind": "list", "title": "Read pages 10 to 20", "date": null, "endDate": null, "time": null, "duration": null, "repeatDays": []} },
+    { "input": "trip for a week", "expect": {"kind": "item", "title": "Trip", "date": "2026-12-15", "endDate": "2026-12-21", "time": null, "duration": null, "repeatDays": []} },
+    { "input": "3-day workshop fri", "expect": {"kind": "item", "title": "Workshop", "date": "2026-12-18", "endDate": "2026-12-20", "time": null, "duration": null, "repeatDays": []} },
+    { "input": "conference next 2 days 9am to 5pm", "expect": {"kind": "item", "title": "Conference", "date": "2026-12-15", "endDate": "2026-12-16", "time": 540, "duration": 480, "repeatDays": []} },
+    { "input": "yoga every mon for 4 weeks", "expect": {"kind": "item", "title": "Yoga", "date": "2026-12-15", "endDate": "2027-01-11", "time": null, "duration": null, "repeatDays": [1]} },
+    { "input": "once a day", "expect": {"kind": "list", "title": "Once a day", "date": null, "endDate": null, "time": null, "duration": null, "repeatDays": []} }
   ]
 }

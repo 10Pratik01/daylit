@@ -46,7 +46,7 @@ class PlannerApp : Application() {
     }
 }
 
-enum class Tab(val icon: ImageVector) { Today(Icons.Default.WbSunny), Week(Icons.Default.CalendarMonth), Year(Icons.Default.TrackChanges), Notes(Icons.Default.Description), Me(Icons.Default.Person) }
+enum class Tab(val icon: ImageVector) { Today(Icons.Default.WbSunny), Week(Icons.Default.CalendarMonth), Habits(Icons.Default.CheckBox), Year(Icons.Default.TrackChanges), Notes(Icons.Default.Description), Me(Icons.Default.Person) }
 
 class MainActivity : ComponentActivity() {
     private val tab = mutableStateOf(Tab.Today)
@@ -73,7 +73,7 @@ fun App(tabState: MutableState<Tab>) {
     val status by Repo.syncStatus.collectAsStateWithLifecycle()
     var now by remember { mutableStateOf(LocalDateTime.now()) }
     LaunchedEffect(Unit) { while (true) { delay(20_000); now = LocalDateTime.now() } }
-    val th = Theme.from(d.prefs)
+    val th = Theme.from(d.lookPrefs(dev))
     val scheme = if (th.isLight) lightColorScheme(primary = th.accent, onPrimary = th.onAccent, background = th.bg, surface = th.surface, onSurface = th.text, onBackground = th.text, surfaceContainerLow = th.surface, surfaceContainerHigh = th.surface)
                  else darkColorScheme(primary = th.accent, onPrimary = th.onAccent, background = th.bg, surface = th.surface, onSurface = th.text, onBackground = th.text, surfaceContainerLow = th.surface, surfaceContainerHigh = th.surface)
     CompositionLocalProvider(LocalTheme provides th) {
@@ -86,6 +86,7 @@ fun App(tabState: MutableState<Tab>) {
                         when (tabState.value) {
                             Tab.Today -> TodayScreen(d, now)
                             Tab.Week -> WeekScreen(d, now)
+                            Tab.Habits -> HabitsScreen(d)
                             Tab.Year -> YearScreen(d)
                             Tab.Notes -> NotesScreen(d)
                             Tab.Me -> MeScreen(d, dev, status)

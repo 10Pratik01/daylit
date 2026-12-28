@@ -138,6 +138,43 @@ Shared test vectors: `shared/nlp-cases.json` (reference date **Tue 2026-12-15**)
   `next <weekday>` (like the plain weekday, but never today), `jan 20` / `20 jan` / `january 20` (this year, or next year if already past)
 - repeat: `every mon wed fri`, `every day` / `daily`, `weekdays`, `weekends`
 - duration: `for 45 min`, `for 1h`, `for 2 hours`, `for 1.5h`, `for 1h30`
-- the rest is the title (connector words `at`, `on` removed, first letter capitalised)
+- time range (v1.2.1): `2pm to 3:30pm`, `2-3pm`, `from 9 to 5pm`, `1:30 till 2:30` (`to`, `till`, `til`, `until`, `-`) → time = start,
+  duration = end − start. A missing am/pm: the end is the first such time after the start; the start is the last such time
+  before the end; with neither, 1–6 (and 12) o'clock mean afternoon, 7–11 morning. One side needs a colon, am/pm, `noon` or
+  `midnight` (so `pages 10 to 20` stays text). The range must end after it starts.
+- days (v1.2.1): `3 days`, `for 3 days`, `next 3 days`, `two weeks`, `for a week`, `3-day` → `endDate` = start + N − 1
+  (with a repeat, the repeat stops then). Makes a plan item even without a time (multi-day, all day).
+- the rest is the title (connector words `at`, `on`, `from` removed, first letter capitalised)
 - "Sort it": a line with any day, time or repeat becomes a plan item; anything else goes to The List (title = the whole line, first letter capitalised). A duration alone does not make a plan item.
 - Quick add in a context with a default date (Today's plan, a week column) uses that date when no day is given.
+
+## Per-device look (v1.2.2)
+- Me → Look has "Use a different look on this device". Off (default): the look is `prefs.themeId/custom/glass/corner`,
+  synced, the same everywhere. On: the device keeps its own copy of those four fields in its local settings
+  (`device.json` `look` on Mac/Android/Windows, `localStorage["daylit.look"]` in a browser), starting from the shared look;
+  look changes then go there only and are never synced. Widgets on that device use it too. Turning it off goes back to the shared look.
+
+## Week blocks, resizing, habit order, habit graph (v1.2)
+- **Multi-day block:** a one-off item with `endDate > date` is drawn once in the Week grid, from its first day shown to its last
+  (timed: at its time row; untimed: one bar in the all-day row, bars packed into rows). Repeats with an `endDate` stay per day.
+- **Drag:** the picked-up copy lifts (scale ~1.05, slight tilt, shadow); a dashed slot shows the snapped landing; on drop the
+  copy glides into the block's new place. Moving a multi-day block shifts it by the days between where it was grabbed and dropped.
+- **Resize:** bottom-right corner handle. Vertical: `duration` in 15-minute steps (min 15, never past midnight). Horizontal (one-off
+  items only): `endDate` by whole days (`null` when it ends on its start day). All-day bars: right-edge handle, days only.
+  A resize goes on the same undo stack as moves.
+- **Habit.order** number, optional: rank in the habit list. Habits show sorted by `order`, falling back to list position.
+  Reordering writes `order` on every habit (and bumps `updatedAt`) so it syncs record by record.
+- **Habit graph:** weeks as columns, Monday…Sunday down, future days empty. Shade per day 0–4 = ceil(done / max(done, due) × 4).
+
+## Multi-day items, history, habit grid (v1.1)
+- **PlanItem.endDate** `yyyy-MM-dd`, optional, inclusive. One-off item: occurs on every day `date..endDate`. Repeating item: repeats from
+  `date` and stops after `endDate`. Moving a one-off multi-day item shifts `date` and `endDate` by the same number of days.
+  `doneDates` stays per day. Older clients ignore the field (they show only the first day).
+- **PlanItem.createdAt** ms, optional: set when an item is added (ListItem/Note already have it).
+- **Today history:** Today has a day navigator (Yesterday / any past day / Back to today). Every card reads and writes the viewed
+  day's records. A **Day record** card (`"record"` in the card list) shows what was done that day and what was added that day
+  (items/list/notes by `createdAt`), plus water, sleep, movement, pages, mood and the one-liner.
+- **Habits tab:** habits × the 7 days of a week; a ticked cell = `day ∈ habit.doneDates`; faded = not scheduled; future days disabled;
+  week navigation back in time.
+- **Year tab:** step back to past years; "<year> in numbers" = days logged, average day score, habit check-ins, plan items done,
+  average sleep, water, pages, minutes moving, one-liners, goals completed (all from day records).

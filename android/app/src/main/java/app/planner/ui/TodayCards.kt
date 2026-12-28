@@ -32,7 +32,7 @@ private val shortDate = DateTimeFormatter.ofPattern("MMM d")
 @Composable
 fun HabitsCard(d: PlannerData) {
     val th = t()
-    val k = Repo.today
+    val k = Repo.day
     val habits = d.liveHabits
     val due = habits.filter { it.isDue(k) }
     val week = (0 until 7).map { DateKey.add(it, DateKey.weekStart(k)) }
@@ -63,7 +63,7 @@ fun HabitsCard(d: PlannerData) {
 @Composable
 fun ReadingCard(d: PlannerData) {
     val th = t()
-    val k = Repo.today
+    val k = Repo.day
     val goal = maxOf(1, d.prefs.readingGoal)
     val pages = d.day(k).pages
     fun set(v: Int) = Repo.updateDay(k) { it.copy(pages = v.coerceIn(0, 2000)) }
@@ -86,7 +86,7 @@ fun ReadingCard(d: PlannerData) {
 @Composable
 fun CheckInCard(d: PlannerData) {
     val th = t()
-    val k = Repo.today
+    val k = Repo.day
     val day = d.day(k)
     val moods = listOf("😞", "🙁", "😐", "🙂", "😄")
     Card("Check-in", Icons.Default.Favorite, trailing = { Trailing("10 seconds") }) {
@@ -137,7 +137,7 @@ fun ListCard(d: PlannerData) {
                 }
                 DropdownMenu(expanded = menuFor == it.id, onDismissRequest = { menuFor = null }) {
                     DropdownMenuItem(text = { Text("Schedule for today") }, onClick = {
-                        Repo.mutate { x -> x.copy(items = x.items + PlanItem(title = it.title, date = Repo.today)) }
+                        Repo.mutate { x -> x.copy(items = x.items + PlanItem(title = it.title, date = Repo.day, createdAt = nowMs())) }
                         Repo.updateList(it.id) { x -> x.copy(deleted = true) }; menuFor = null
                     })
                     DropdownMenuItem(text = { Text("Delete") }, onClick = { Repo.updateList(it.id) { x -> x.copy(deleted = true) }; menuFor = null })
@@ -156,7 +156,7 @@ fun ListCard(d: PlannerData) {
 @Composable
 fun StreaksCard(d: PlannerData) {
     val th = t()
-    val k = Repo.today
+    val k = Repo.day
     var reset by remember { mutableStateOf<Streak?>(null) }
     var menuFor by remember { mutableStateOf<String?>(null) }
     Card("Streaks", Icons.Default.LocalFireDepartment, trailing = { Trailing("days since") }) {
@@ -192,7 +192,7 @@ fun StreaksCard(d: PlannerData) {
 @Composable
 fun OneLineCard(d: PlannerData) {
     val th = t()
-    val k = Repo.today
+    val k = Repo.day
     val past = d.days.filter { it.id < k && it.line.isNotEmpty() }.sortedByDescending { it.id }
     val onThisDay = past.filter { it.id.drop(5) == k.drop(5) }
     Card("One line a day", Icons.Default.EditNote, trailing = { Trailing("${past.size + if (d.day(k).line.isEmpty()) 0 else 1} written") }) {

@@ -23,8 +23,8 @@ android {
         applicationId = "app.planner.android"
         minSdk = 26
         targetSdk = 36
-        versionCode = 3
-        versionName = "1.0.2"
+        versionCode = 7
+        versionName = "1.2.2"
     }
     signingConfigs {
         if (keystoreProps.getProperty("storeFile") != null) create("release") {

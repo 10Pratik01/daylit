@@ -38,11 +38,11 @@ import java.time.format.TextStyle
 import java.util.Locale
 
 object Cards {
-    val defaults = listOf("today", "dump", "top3", "plan", "water", "sleep", "move", "habits", "reading", "checkin", "list", "streaks", "oneline", "projects")
+    val defaults = listOf("today", "dump", "top3", "plan", "water", "sleep", "move", "habits", "reading", "checkin", "list", "streaks", "oneline", "projects", "record")
     val names = mapOf(
         "today" to "Today", "dump" to "Clear your head", "top3" to "Top 3", "plan" to "Today's plan", "water" to "Water", "sleep" to "Sleep",
         "move" to "Move", "habits" to "Habits", "reading" to "Reading", "checkin" to "Check-in", "list" to "The List", "streaks" to "Streaks",
-        "oneline" to "One line a day", "projects" to "Projects",
+        "oneline" to "One line a day", "projects" to "Projects", "record" to "Day record",
     )
     fun ordered(d: PlannerData): List<String> {
         val all = defaults + d.liveTrackers.map { "tracker:${it.id}" }
@@ -58,6 +58,9 @@ object Cards {
 fun TodayScreen(d: PlannerData, now: LocalDateTime) {
     var addTracker by remember { mutableStateOf(false) }
     var rearrange by remember { mutableStateOf(false) }
+    val viewing by Repo.viewDay.collectAsState()
+    // a past day shows at noon so "next up" and greetings don't use the live clock
+    val shown = viewing?.let { java.time.LocalDate.parse(it).atTime(12, 0) } ?: now
     val cards = Cards.ordered(d).filter { it !in d.prefs.hiddenCards }
     LazyVerticalStaggeredGrid(
         columns = StaggeredGridCells.Adaptive(330.dp),
@@ -66,6 +69,7 @@ fun TodayScreen(d: PlannerData, now: LocalDateTime) {
         verticalItemSpacing = 12.dp,
         modifier = Modifier.fillMaxSize(),
     ) {
+        item(key = "daynav", span = StaggeredGridItemSpan.FullLine) { DayNav(viewing) }
         item(key = "rearrange", span = StaggeredGridItemSpan.FullLine) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                 AccentButton("Rearrange", filled = false, icon = Icons.Default.SwapVert) { rearrange = true }
@@ -73,10 +77,10 @@ fun TodayScreen(d: PlannerData, now: LocalDateTime) {
         }
         items(cards, key = { it }, span = { if (it == "today") StaggeredGridItemSpan.FullLine else StaggeredGridItemSpan.SingleLane }) { id ->
             when (id) {
-                "today" -> HeroCard(d, now)
+                "today" -> HeroCard(d, shown)
                 "dump" -> DumpCard()
                 "top3" -> Top3Card(d)
-                "plan" -> PlanCard(d, now)
+                "plan" -> PlanCard(d, shown)
                 "water" -> WaterCard(d)
                 "sleep" -> SleepCard(d)
                 "move" -> MoveCard(d)
@@ -87,6 +91,7 @@ fun TodayScreen(d: PlannerData, now: LocalDateTime) {
                 "streaks" -> StreaksCard(d)
                 "oneline" -> OneLineCard(d)
                 "projects" -> ProjectsCard(d)
+                "record" -> RecordCard(d)
                 else -> d.liveTrackers.firstOrNull { "tracker:${it.id}" == id }?.let { TrackerCard(it) }
             }
         }
@@ -202,7 +207,7 @@ fun DumpCard() {
 @Composable
 fun Top3Card(d: PlannerData) {
     val th = t()
-    val k = Repo.today
+    val k = Repo.day
     val slots = d.day(k).top3
     val filled = slots.filter { it.text.isNotEmpty() }
     fun pad(l: List<Top3Slot>) = l + List(maxOf(0, 3 - l.size)) { Top3Slot() }
@@ -271,7 +276,7 @@ fun PlanRow(item: PlanItem, day: String, isNext: Boolean, onEdit: () -> Unit) {
 @Composable
 fun WaterCard(d: PlannerData) {
     val th = t()
-    val k = Repo.today
+    val k = Repo.day
     val goal = maxOf(1, d.prefs.waterGoal)
     val n = d.day(k).water
     fun set(v: Int) = Repo.updateDay(k) { it.copy(water = v.coerceIn(0, 40)) }
@@ -301,7 +306,7 @@ fun WaterCard(d: PlannerData) {
 @Composable
 fun SleepCard(d: PlannerData) {
     val th = t()
-    val k = Repo.today
+    val k = Repo.day
     val v = d.day(k).sleep
     fun set(x: Double) = Repo.updateDay(k) { it.copy(sleep = x.coerceIn(0.0, 16.0)) }
     val avg = d.sleepAverage(k); val before = d.sleepAverage(DateKey.add(-7, k))
@@ -362,7 +367,7 @@ fun ProjectsCard(d: PlannerData) {
 @Composable
 fun MoveCard(d: PlannerData) {
     val th = t()
-    val k = Repo.today
+    val k = Repo.day
     val goal = maxOf(1, d.prefs.moveGoal)
     val mins = d.day(k).move.sum()
     Card("Move", Icons.AutoMirrored.Filled.DirectionsWalk, trailing = { Trailing("goal $goal min") }) {

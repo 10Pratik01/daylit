@@ -7,10 +7,22 @@ impl PlanItem {
     pub fn occurs(&self, k: &str) -> bool {
         if self.deleted { return false; }
         let Some(start) = &self.date else { return false };
-        if self.repeat_days.is_empty() { return start == k; }
+        if let Some(end) = &self.end_date { if k > end.as_str() { return false; } }
+        if self.repeat_days.is_empty() { return if self.end_date.is_some() { k >= start.as_str() } else { start == k }; }
         k >= start.as_str() && self.repeat_days.contains(&dates::weekday(k))
     }
     pub fn is_done(&self, k: &str) -> bool { self.done_dates.iter().any(|d| d == k) }
+    /// A one-off item that lasts more than one day: drawn as one block across its days.
+    pub fn is_multi_day(&self) -> bool {
+        self.repeat_days.is_empty() && matches!((&self.date, &self.end_date), (Some(a), Some(b)) if b > a)
+    }
+    /// "Dec 28 → Dec 30" for multi-day items, "until Jan 5" for repeats that stop; empty otherwise.
+    pub fn span_label(&self) -> String {
+        let (Some(s), Some(e)) = (&self.date, &self.end_date) else { return String::new() };
+        if s == e { return String::new(); }
+        let f = |k: &str| dates::date(k).map(|d| d.format("%b %-d").to_string()).unwrap_or_else(|| k.to_string());
+        if self.repeat_days.is_empty() { format!("{} → {}", f(s), f(e)) } else { format!("until {}", f(e)) }
+    }
 }
 
 impl Habit {
@@ -37,7 +49,20 @@ impl PlannerData {
         v.sort_by(|a, b| (a.time.is_some(), a.time.unwrap_or(0), &a.title).cmp(&(b.time.is_some(), b.time.unwrap_or(0), &b.title)));
         v
     }
-    pub fn live_habits(&self) -> Vec<&Habit> { self.habits.iter().filter(|h| !h.deleted).collect() }
+    /// Live habits in the user's order (`order`, else list position).
+    pub fn live_habits(&self) -> Vec<&Habit> {
+        let mut v: Vec<(usize, &Habit)> = self.habits.iter().enumerate().filter(|(_, h)| !h.deleted).collect();
+        v.sort_by(|a, b| a.1.order.unwrap_or(a.0 as f64).total_cmp(&b.1.order.unwrap_or(b.0 as f64)).then(a.0.cmp(&b.0)));
+        v.into_iter().map(|(_, h)| h).collect()
+    }
+    /// Habit graph shade for a day, GitHub style: 0 = nothing done … 4 = every habit due that day done.
+    pub fn habit_level(&self, k: &str) -> usize {
+        let hs = self.live_habits();
+        let done = hs.iter().filter(|h| h.done_on(k)).count();
+        if done == 0 { return 0; }
+        let due = done.max(hs.iter().filter(|h| h.is_due(k)).count());
+        ((done as f64 / due as f64 * 4.0).ceil() as usize).min(4)
+    }
     pub fn live_trackers(&self) -> Vec<&Tracker> { self.trackers.iter().filter(|t| !t.deleted).collect() }
     pub fn score(&self, k: &str) -> (usize, usize) {
         let its = self.items_on(k);
@@ -83,7 +108,10 @@ impl PlanItem {
         let snapped = ((minutes as f64) / 15.0).round() as i32 * 15;
         n.time = Some(snapped.clamp(0, (24 * 60 - length).max(0)));
         if self.repeat_days.is_empty() {
-            n.date = Some(target.to_string());
+            // a multi-day item moves as a whole: every date in its span shifts by the same number of days
+            let delta = dates::days_between(day, target);
+            n.date = Some(self.date.as_deref().map(|d| dates::add(delta, d)).unwrap_or_else(|| target.to_string()));
+            n.end_date = self.end_date.as_deref().map(|d| dates::add(delta, d));
             for d in n.done_dates.iter_mut() { if d == day { *d = target.to_string(); } }
         } else if target != day {
             let (old, new) = (dates::weekday(day), dates::weekday(target));
@@ -176,6 +204,42 @@ pub fn reading_order(spots: &BTreeMap<String, Spot>) -> Vec<String> {
     v.into_iter().map(|(k, _)| k.clone()).collect()
 }
 
+/// Everything recorded on one day (Today's Day record) and a year in numbers (Year tab).
+pub struct DayRecord { pub added_items: Vec<String>, pub added_list: Vec<String>, pub added_notes: Vec<String>, pub done: Vec<String>, pub log: DayLog }
+#[derive(Default, Debug, PartialEq)]
+pub struct YearStats { pub active_days: i32, pub avg_score: f64, pub habit_checks: usize, pub items_done: usize, pub water: i32, pub pages: i32, pub move_min: i32, pub lines: usize, pub avg_sleep: Option<f64>, pub goals_done: usize, pub goals: usize }
+impl PlannerData {
+    pub fn record(&self, k: &str) -> DayRecord {
+        let on = |ms: Option<i64>| ms.and_then(chrono::DateTime::from_timestamp_millis).map(|d| d.with_timezone(&chrono::Local).date_naive().to_string() == k).unwrap_or(false);
+        let mut done: Vec<String> = self.items_on(k).into_iter().filter(|i| i.is_done(k)).map(|i| i.title.clone()).collect();
+        done.extend(self.habits.iter().filter(|h| !h.deleted && h.done_dates.iter().any(|d| d == k)).map(|h| format!("{} (habit)", h.name)));
+        DayRecord {
+            added_items: self.items.iter().filter(|i| !i.deleted && on(i.created_at)).map(|i| i.title.clone()).collect(),
+            added_list: self.list.iter().filter(|i| !i.deleted && on(Some(i.created_at))).map(|i| i.title.clone()).collect(),
+            added_notes: self.notes.iter().filter(|n| !n.deleted && on(Some(n.created_at))).map(|n| if n.title.is_empty() { "Untitled note".into() } else { n.title.clone() }).collect(),
+            done, log: self.day(k),
+        }
+    }
+    pub fn year_stats(&self, y: i32, today: &str) -> YearStats {
+        let p = format!("{y}-");
+        let ds: Vec<&DayLog> = self.days.iter().filter(|d| d.id.starts_with(&p) && d.id.as_str() <= today).collect();
+        let sl: Vec<f64> = ds.iter().filter_map(|d| d.sleep).collect();
+        let gs: Vec<&Goal> = self.goals.iter().filter(|g| !g.deleted && g.year == y).collect();
+        let mut s = YearStats {
+            habit_checks: self.habits.iter().filter(|h| !h.deleted).map(|h| h.done_dates.iter().filter(|d| d.starts_with(&p)).count()).sum(),
+            items_done: self.items.iter().map(|i| i.done_dates.iter().filter(|d| d.starts_with(&p)).count()).sum(),
+            water: ds.iter().map(|d| d.water).sum(), pages: ds.iter().map(|d| d.pages).sum(), move_min: ds.iter().map(|d| d.move_.iter().sum::<i32>()).sum(),
+            lines: ds.iter().filter(|d| !d.line.trim().is_empty()).count(),
+            avg_sleep: if sl.is_empty() { None } else { Some(sl.iter().sum::<f64>() / sl.len() as f64) },
+            goals: gs.len(), goals_done: gs.iter().filter(|g| !g.steps.is_empty() && g.steps.iter().all(|s| s.done)).count(), ..Default::default()
+        };
+        let (mut k, mut total) = (format!("{y}-01-01"), 0.0f64);
+        while k.starts_with(&p) && k.as_str() <= today { let f = self.score_fraction(&k) as f64; if f > 0.0 { s.active_days += 1; total += f; } k = dates::add(1, &k); }
+        s.avg_score = if s.active_days > 0 { total / s.active_days as f64 } else { 0.0 };
+        s
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -245,5 +309,23 @@ mod tests {
         let h = Habit { name: "Read".into(), days: vec![1, 2, 3, 4, 5], done_dates: vec!["2026-12-11".into(), "2026-12-14".into(), "2026-12-15".into()], ..Default::default() };
         assert_eq!(h.streak("2026-12-15"), 3);
         assert_eq!(h.streak("2026-12-16"), 3);
+    }
+
+    #[test]
+    fn multi_day_items_and_year_numbers() {
+        use crate::model::*;
+        let trip = PlanItem { date: Some("2026-12-28".into()), end_date: Some("2026-12-30".into()), ..Default::default() };
+        assert_eq!(["2026-12-27", "2026-12-28", "2026-12-30", "2026-12-31"].map(|k| trip.occurs(k)), [false, true, true, false]);
+        let gym = PlanItem { date: Some("2026-12-01".into()), end_date: Some("2026-12-31".into()), repeat_days: vec![1], ..Default::default() };
+        assert!(gym.occurs("2026-12-28") && !gym.occurs("2027-01-04"));
+        let m = trip.moved("2026-12-29", "2027-01-01", 600);
+        assert_eq!((m.date.as_deref(), m.end_date.as_deref()), (Some("2026-12-31"), Some("2027-01-02")));
+        let mut d = PlannerData::default();
+        let mut a = DayLog::new("2025-03-01"); a.water = 8; a.sleep = Some(7.0); a.pages = 20;
+        let mut b = DayLog::new("2025-03-02"); b.water = 4; b.sleep = Some(8.0);
+        d.days = vec![a, b];
+        d.habits = vec![Habit { name: "Run".into(), done_dates: vec!["2025-03-01".into(), "2025-03-02".into(), "2026-01-01".into()], ..Default::default() }];
+        let s = d.year_stats(2025, "2026-12-28");
+        assert_eq!((s.water, s.pages, s.habit_checks, s.avg_sleep), (12, 20, 2, Some(7.5)));
     }
 }

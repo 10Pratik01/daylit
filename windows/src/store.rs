@@ -18,9 +18,21 @@ pub struct DeviceSettings {
     pub display_name: String,
     /// The hub's version of the synced planner after our last sync (SPEC "Smart sync").
     pub version: i64,
+    /// This device's own look (not synced); None = use the shared look in prefs.
+    #[serde(skip_serializing_if = "Option::is_none")] pub look: Option<DeviceLook>,
 }
 impl Default for DeviceSettings {
-    fn default() -> Self { Self { mode: "separate".into(), sync_enabled: false, device_id: new_id(), last_sync: None, widgets: vec![], username: String::new(), display_name: String::new(), version: 0 } }
+    fn default() -> Self { Self { mode: "separate".into(), sync_enabled: false, device_id: new_id(), last_sync: None, widgets: vec![], username: String::new(), display_name: String::new(), version: 0, look: None } }
+}
+
+/// The look fields of Prefs, kept per device when "Use a different look on this device" is on.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(default, rename_all = "camelCase")]
+pub struct DeviceLook { pub theme_id: String, pub custom: Option<crate::model::ThemeColors>, pub glass: f64, pub corner: f64 }
+impl Default for DeviceLook { fn default() -> Self { Self { theme_id: "ember".into(), custom: None, glass: 0.06, corner: 22.0 } } }
+impl DeviceLook {
+    pub fn of(p: &crate::model::Prefs) -> Self { Self { theme_id: p.theme_id.clone(), custom: p.custom.clone(), glass: p.glass, corner: p.corner } }
+    pub fn apply(&self, p: &mut crate::model::Prefs) { p.theme_id = self.theme_id.clone(); p.custom = self.custom.clone(); p.glass = self.glass; p.corner = self.corner; }
 }
 impl DeviceSettings { pub fn env(&self) -> &'static str { if self.mode == "combined" { "combined" } else { "windows" } } }
 

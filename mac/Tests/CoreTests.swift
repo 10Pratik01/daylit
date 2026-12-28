@@ -1,7 +1,7 @@
 import XCTest
 
 final class NLParserTests: XCTestCase {
-    struct Expect: Decodable { let kind: String; let title: String; let date: String?; let time: Int?; let duration: Int?; let repeatDays: [Int] }
+    struct Expect: Decodable { let kind: String; let title: String; let date: String?; let time: Int?; let duration: Int?; let repeatDays: [Int]; let endDate: String? }
     struct Case: Decodable { let input: String; let defaultDate: String?; let expect: Expect? }
     struct File: Decodable { let ref: String; let cases: [Case] }
 
@@ -19,6 +19,7 @@ final class NLParserTests: XCTestCase {
             XCTAssertEqual(p.time, e.time, c.input)
             XCTAssertEqual(p.duration, e.duration, c.input)
             XCTAssertEqual(p.repeatDays, e.repeatDays, c.input)
+            XCTAssertEqual(p.endDate, e.endDate, c.input)
         }
     }
 }
@@ -140,5 +141,40 @@ final class CoreTests: XCTestCase {
         let h = Habit(name: "Read", days: [1, 2, 3, 4, 5], doneDates: ["2026-12-11", "2026-12-14", "2026-12-15"])
         XCTAssertEqual(h.streak(upTo: "2026-12-15"), 3) // Fri, (weekend skipped), Mon, Tue
         XCTAssertEqual(h.streak(upTo: "2026-12-16"), 3) // today not done yet → still 3
+    }
+
+    func testMultiDayItemsAndYearNumbers() {
+        let trip = PlanItem(title: "Trip", date: "2026-12-28", endDate: "2026-12-30")
+        XCTAssertEqual(["2026-12-27", "2026-12-28", "2026-12-30", "2026-12-31"].map { trip.occurs(on: $0) }, [false, true, true, false])
+        let gym = PlanItem(title: "Gym", date: "2026-12-01", repeatDays: [1], endDate: "2026-12-31")
+        XCTAssertTrue(gym.occurs(on: "2026-12-28")); XCTAssertFalse(gym.occurs(on: "2027-01-04"))
+        let m = trip.moved(from: "2026-12-29", to: "2027-01-01", minutes: 600)
+        XCTAssertEqual([m.date, m.endDate], ["2026-12-31", "2027-01-02"])
+        var d = PlannerData()
+        d.days = [DayLog(id: "2025-03-01"), DayLog(id: "2025-03-02")]
+        d.days[0].water = 8; d.days[0].sleep = 7; d.days[0].pages = 20; d.days[1].water = 4; d.days[1].sleep = 8
+        var h = Habit(); h.name = "Run"; h.doneDates = ["2025-03-01", "2025-03-02", "2026-01-01"]; d.habits = [h]
+        let s = d.yearStats(2025, today: "2026-12-28")
+        XCTAssertEqual([s.water, s.pages, s.habitChecks], [12, 20, 2]); XCTAssertEqual(s.avgSleep, 7.5)
+    }
+
+    func testHabitOrderGraphLevelAndMultiDay() {
+        var d = PlannerData()
+        var a = Habit(); a.name = "A"; a.doneDates = ["2026-12-28"]
+        var b = Habit(); b.name = "B"; b.doneDates = ["2026-12-28"]; b.order = 0
+        var c = Habit(); c.name = "C"; c.days = [2]
+        var x = Habit(); x.name = "X"; x.deleted = true; x.order = -5
+        d.habits = [a, b, c, x]
+        XCTAssertEqual(d.liveHabits.map(\.name), ["A", "B", "C"])
+        d.habits[0].order = 1
+        XCTAssertEqual(d.liveHabits.map(\.name), ["B", "A", "C"])
+        XCTAssertEqual(d.habitLevel(on: "2026-12-28"), 4)
+        d.habits[1].doneDates = []
+        XCTAssertEqual(d.habitLevel(on: "2026-12-28"), 2)
+        XCTAssertEqual(d.habitLevel(on: "2026-12-29"), 0)
+        var trip = PlanItem(title: "Trip", date: "2026-12-28"); trip.endDate = "2026-12-30"
+        XCTAssertTrue(trip.isMultiDay)
+        trip.repeatDays = [1]
+        XCTAssertFalse(trip.isMultiDay)
     }
 }

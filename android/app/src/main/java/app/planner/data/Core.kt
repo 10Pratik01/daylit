@@ -35,6 +35,7 @@ object DateKey {
 
 data class Parsed(
     val kind: Kind, val title: String, val date: String?, val time: Int?, val duration: Int?, val repeatDays: List<Int>,
+    val endDate: String? = null,   // "3 days" / "for 2 weeks": last day (a repeat stops after it)
 ) { enum class Kind { ITEM, LIST } }
 
 /** Natural-language entry ("dentist tue 4pm"). Rules/test vectors: shared/SPEC.md, shared/nlp-cases.json. */
@@ -52,18 +53,21 @@ object NLParser {
     private val unitRe = Regex("^(m|min|mins|minute|minutes|h|hr|hrs|hour|hours)$")
 
     fun parse(input: String, ref: String = DateKey.today(), defaultDate: String? = null): Parsed? {
+        // "2pm-3:30pm" / "2-3pm" → three tokens, so the range rule below sees them
+        val hyphen = Regex("(?i)^(\\d{1,2}(?::\\d{2})?(?:am|pm|a|p)?)[-–—](\\d{1,2}(?::\\d{2})?(?:am|pm|a|p)?)$")
         val raw = input.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
+            .flatMap { w -> hyphen.find(w)?.let { listOf(it.groupValues[1], "-", it.groupValues[2]) } ?: listOf(w) }
         if (raw.isEmpty()) return null
         val low = raw.map { it.lowercase().trim(',', '.', ';', '!') }
         val n = raw.size
         val used = BooleanArray(n)
         var date: String? = null; var time: Int? = null; var duration: Int? = null
-        var repeat = listOf<Int>(); var tonight = false
+        var repeat = listOf<Int>(); var tonight = false; var span = 0
 
         fun take(from: Int, to: Int) {
             for (i in from..to) used[i] = true
             val p = from - 1
-            if (p >= 0 && !used[p] && (low[p] == "at" || low[p] == "on")) used[p] = true
+            if (p >= 0 && !used[p] && low[p] in listOf("at", "on", "from")) used[p] = true
         }
         fun tok(i: Int): String? = if (i < n && !used[i]) low[i] else null
 
@@ -71,6 +75,13 @@ object NLParser {
         while (i < n) {
             val t = tok(i)
             if (t == null) { i++; continue }
+            if (t == "for" || t == "next") {
+                val sp = spanAt(i + 1, low, used, afterFor = true)
+                if (sp != null) { span = sp.first; take(i, i + sp.second); i += sp.second + 1; continue }
+            }
+            spanAt(i, low, used, afterFor = false)?.let { sp -> span = sp.first; take(i, i + sp.second - 1); i += sp.second; continue }
+            // time ranges: "2pm to 3:30pm", "1:30 to 2:30"
+            rangeAt(i, low, used)?.let { (a, b, len) -> time = a; duration = b - a; take(i, i + len - 1); i += len; continue }
             if (t == "for") {
                 val d = durationAt(i + 1, low, used)
                 if (d != null) { duration = d.first; take(i, i + d.second); i += d.second + 1; continue }
@@ -119,10 +130,11 @@ object NLParser {
         }
 
         if (tonight && time == null) time = 19 * 60
-        val isItem = date != null || time != null || repeat.isNotEmpty()
-        if (!isItem) return Parsed(Parsed.Kind.LIST, capitalized(raw.joinToString(" ")), null, null, null, emptyList())
+        val isItem = date != null || time != null || repeat.isNotEmpty() || span > 0
+        if (!isItem) return Parsed(Parsed.Kind.LIST, capitalized(input.trim().split(Regex("\\s+")).joinToString(" ")), null, null, null, emptyList())
         val title = capitalized(raw.indices.filter { !used[it] }.joinToString(" ") { raw[it] })
-        return Parsed(Parsed.Kind.ITEM, title.ifEmpty { "Untitled" }, date ?: defaultDate ?: ref, time, duration, repeat)
+        val start = date ?: defaultDate ?: ref
+        return Parsed(Parsed.Kind.ITEM, title.ifEmpty { "Untitled" }, start, time, duration, repeat, if (span > 1) DateKey.add(span - 1, start) else null)
     }
 
     fun capitalized(s: String): String = s.trim().replaceFirstChar { it.uppercase() }
@@ -139,6 +151,57 @@ object NLParser {
         val y = ref.take(4).toIntOrNull() ?: 2026
         val k = "%04d-%02d-%02d".format(y, m, d)
         return if (k < ref) "%04d-%02d-%02d".format(y + 1, m, d) else k
+    }
+
+    /** A clock reading that may lack am/pm ("2", "2:30"); only used inside a range. */
+    private class Clock(val m: Int, val h: Int, val mm: Int, val suffix: Boolean, val colon: Boolean, val n: Int) {
+        val ambiguous get() = !suffix && h in 1..12
+        val both get() = ((h % 12) * 60 + mm).let { listOf(it, it + 720) }
+    }
+    private fun clockAt(i: Int, low: List<String>, used: BooleanArray): Clock? {
+        if (i >= low.size || used[i]) return null
+        val t = low[i]
+        timeAt(i, low, used)?.let { (m, len) -> if (!Regex("^\\d{1,2}:\\d{2}$").matches(t)) return Clock(m, 0, 0, true, false, len) }
+        val m = Regex("^(\\d{1,2})(?::(\\d{2}))?$").find(t) ?: return null
+        val h = m.groupValues[1].toInt(); val mm = m.groupValues[2].toIntOrNull() ?: 0
+        if (h > 23 || mm > 59) return null
+        return Clock(h * 60 + mm, h, mm, false, m.groupValues[2].isNotEmpty(), 1)
+    }
+    private val rangeSeparators = setOf("to", "till", "til", "until", "-", "–", "—")
+
+    /**
+     * "2pm to 3:30pm", "2-3pm", "1:30 to 2:30" → (start, end, tokens). Missing am/pm: the end is the first such time after the
+     * start, the start the last before the end; with neither, 1–6 o'clock means afternoon. Needs a colon, am/pm, noon or
+     * midnight somewhere, so "pages 10 to 20" stays text.
+     */
+    fun rangeAt(i: Int, low: List<String>, used: BooleanArray): Triple<Int, Int, Int>? {
+        val a = clockAt(i, low, used) ?: return null
+        val sep = i + a.n
+        if (sep >= low.size || used[sep] || low[sep] !in rangeSeparators) return null
+        val b = clockAt(sep + 1, low, used) ?: return null
+        if (!(a.suffix || b.suffix || a.colon || b.colon)) return null
+        val start: Int?; val end: Int?
+        when {
+            !a.ambiguous && !b.ambiguous -> { start = a.m; end = b.m }
+            a.ambiguous && !b.ambiguous -> { end = b.m; start = a.both.lastOrNull { it < b.m } }
+            else -> { val s = if (a.ambiguous) a.both[if (a.h <= 6 || a.h == 12) 1 else 0] else a.m; start = s; end = b.both.firstOrNull { it > s } }
+        }
+        if (start == null || end == null || end <= start) return null
+        return Triple(start, end, a.n + 1 + b.n)
+    }
+
+    private val numberWords = mapOf("a" to 1, "an" to 1, "one" to 1, "two" to 2, "three" to 3, "four" to 4, "five" to 5, "six" to 6, "seven" to 7, "eight" to 8, "nine" to 9, "ten" to 10)
+
+    /** "3 days", "two weeks", "3-day" → (days, tokens). "a"/"an" only after "for" / "next" ("for a week"). */
+    fun spanAt(i: Int, low: List<String>, used: BooleanArray, afterFor: Boolean): Pair<Int, Int>? {
+        if (i >= low.size || used[i]) return null
+        val t = low[i]
+        Regex("^(\\d{1,3})-?(day|days|week|weeks)$").find(t)?.let { m ->
+            val v = m.groupValues[1].toInt(); if (v > 0) return v * (if (m.groupValues[2].startsWith("w")) 7 else 1) to 1
+        }
+        val v = if (Regex("^\\d{1,3}$").matches(t)) t.toInt() else if (afterFor || t !in listOf("a", "an")) numberWords[t] else null
+        if (v == null || v <= 0 || i + 1 >= low.size || used[i + 1] || low[i + 1] !in listOf("day", "days", "week", "weeks")) return null
+        return v * (if (low[i + 1].startsWith("w")) 7 else 1) to 2
     }
 
     fun timeAt(i: Int, low: List<String>, used: BooleanArray): Pair<Int, Int>? {
@@ -187,10 +250,20 @@ object NLParser {
 fun PlanItem.occurs(k: String): Boolean {
     if (deleted) return false
     val start = date ?: return false
-    if (repeatDays.isEmpty()) return start == k
+    if (endDate != null && k > endDate) return false
+    if (repeatDays.isEmpty()) return if (endDate == null) start == k else k >= start
     return k >= start && DateKey.weekday(k) in repeatDays
 }
+/** "Dec 28 → Dec 30" for multi-day items, "until Jan 5" for repeats that stop; "" otherwise. */
+val PlanItem.spanLabel: String get() {
+    val end = endDate ?: return ""; val start = date ?: return ""
+    if (end == start) return ""
+    val f = { k: String -> java.time.LocalDate.parse(k).format(java.time.format.DateTimeFormatter.ofPattern("MMM d")) }
+    return if (repeatDays.isEmpty()) "${f(start)} → ${f(end)}" else "until ${f(end)}"
+}
 fun PlanItem.isDone(k: String) = k in doneDates
+/** A one-off item that lasts more than one day: drawn as one block across its days. */
+val PlanItem.isMultiDay: Boolean get() = repeatDays.isEmpty() && date != null && (endDate ?: "") > date
 
 fun Habit.isDue(k: String) = !deleted && DateKey.weekday(k) in days
 fun Habit.streak(today: String): Int {
@@ -205,7 +278,18 @@ fun Habit.streak(today: String): Int {
 }
 
 val PlannerData.liveItems get() = items.filter { !it.deleted }
-val PlannerData.liveHabits get() = habits.filter { !it.deleted }
+/** Live habits in the user's order (`order`, else list position). */
+val PlannerData.liveHabits: List<Habit> get() = habits.withIndex().filter { !it.value.deleted }
+    .sortedWith(compareBy({ it.value.order ?: it.index.toDouble() }, { it.index })).map { it.value }
+
+/** Habit graph shade for a day, GitHub style: 0 = nothing done … 4 = every habit due that day done. */
+fun PlannerData.habitLevel(k: String): Int {
+    val hs = liveHabits
+    val done = hs.count { k in it.doneDates }
+    if (done == 0) return 0
+    val due = maxOf(done, hs.count { it.isDue(k) })
+    return minOf(4, Math.ceil(done.toDouble() / due * 4).toInt())
+}
 val PlannerData.liveList get() = list.filter { !it.deleted }
 val PlannerData.liveStreaks get() = streaks.filter { !it.deleted }
 val PlannerData.liveNotes get() = notes.filter { !it.deleted }
@@ -253,7 +337,10 @@ fun PlanItem.moved(day: String, target: String, minutes: Int): PlanItem {
     val snapped = (Math.round(minutes / 15.0) * 15).toInt()
     var n = copy(time = snapped.coerceIn(0, maxOf(0, 24 * 60 - length)), updatedAt = nowMs())
     if (repeatDays.isEmpty()) {
-        n = n.copy(date = target, doneDates = doneDates.map { if (it == day) target else it })
+        // a multi-day item moves as a whole: every date in its span shifts by the same number of days
+        val delta = DateKey.daysBetween(day, target)
+        n = n.copy(date = date?.let { DateKey.add(delta, it) } ?: target, endDate = endDate?.let { DateKey.add(delta, it) },
+            doneDates = doneDates.map { if (it == day) target else it })
     } else if (target != day) {
         val old = DateKey.weekday(day); val new = DateKey.weekday(target)
         val days = repeatDays.filter { it != old }.let { if (new in it) it else it + new }.sorted()
@@ -277,4 +364,25 @@ fun PlannerData.collisions(k: String): Set<String> {
 fun PlannerData.hasCollisionInWeek(k: String): Boolean {
     val start = DateKey.weekStart(k)
     return (0 until 7).any { collisions(DateKey.add(it, start)).isNotEmpty() }
+}
+
+/** Everything recorded on day k (Today's Day record). */
+data class DayRecord(val addedItems: List<PlanItem>, val addedList: List<ListItem>, val addedNotes: List<Note>, val doneItems: List<PlanItem>, val habitsDone: List<Habit>, val log: DayLog)
+fun PlannerData.record(k: String): DayRecord {
+    val on = { ms: Long? -> ms != null && java.time.Instant.ofEpochMilli(ms).atZone(java.time.ZoneId.systemDefault()).toLocalDate().toString() == k }
+    return DayRecord(items.filter { !it.deleted && on(it.createdAt) }, list.filter { !it.deleted && on(it.createdAt) }, notes.filter { !it.deleted && on(it.createdAt) },
+        itemsOn(k).filter { k in it.doneDates }, habits.filter { !it.deleted && k in it.doneDates }, day(k))
+}
+/** A year in numbers (Year tab, looking back). */
+data class YearStats(val activeDays: Int, val avgScore: Double, val habitChecks: Int, val itemsDone: Int, val water: Int, val pages: Int, val moveMin: Int, val lines: Int, val avgSleep: Double?, val goalsDone: Int, val goals: Int)
+fun PlannerData.yearStats(y: Int, today: String): YearStats {
+    val p = "$y-"; val ds = days.filter { it.id.startsWith(p) && it.id <= today }
+    val sl = ds.mapNotNull { it.sleep }
+    val gs = goals.filter { !it.deleted && it.year == y }
+    var k = "$y-01-01"; var active = 0; var total = 0.0
+    while (k.startsWith(p) && k <= today) { val f = scoreFraction(k); if (f > 0) { active++; total += f }; k = DateKey.add(1, k) }
+    return YearStats(active, if (active > 0) total / active else 0.0,
+        habits.filter { !it.deleted }.sumOf { h -> h.doneDates.count { it.startsWith(p) } }, items.sumOf { i -> i.doneDates.count { it.startsWith(p) } },
+        ds.sumOf { it.water }, ds.sumOf { it.pages }, ds.sumOf { it.move.sum() }, ds.count { it.line.isNotBlank() },
+        if (sl.isEmpty()) null else sl.average(), gs.count { g -> g.steps.isNotEmpty() && g.steps.all { it.done } }, gs.size)
 }

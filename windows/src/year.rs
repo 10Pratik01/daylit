@@ -13,6 +13,7 @@ pub fn show(ui: &mut Ui, app: &mut App) {
     let cols = if w >= 1100.0 { 3 } else if w >= 700.0 { 2 } else { 1 };
     let items: Vec<(String, usize)> = vec![("word".into(), (cols - 1).max(1)), ("wheel".into(), 1), ("rate".into(), (cols - 1).max(1)), ("goals".into(), cols), ("grid".into(), cols)];
     egui::ScrollArea::vertical().auto_shrink([false; 2]).show(ui, |ui| {
+        crate::history::year_header(ui, app);
         masonry(ui, cols, 14.0, &items, |ui, id| match id {
             "word" => word(ui, app), "wheel" => wheel(ui, app), "rate" => rate(ui, app), "goals" => goals(ui, app), _ => grid(ui, app),
         });
@@ -22,7 +23,7 @@ pub fn show(ui: &mut Ui, app: &mut App) {
 
 fn word(ui: &mut Ui, app: &mut App) {
     let t = app.theme;
-    let y = app.data.plan_year();
+    let y = app.view_year.unwrap_or_else(|| app.data.plan_year());
     let plan = app.data.year_plan(y);
     let (mut new_word, mut new_tag, mut copy) = (None, None, false);
     let copied = app.flash.as_ref().is_some_and(|(m, at)| m == "copied" && at.elapsed().as_secs() < 3);
@@ -54,7 +55,7 @@ pub fn claude_prompt(d: &PlannerData, y: i32) -> String {
 
 fn rate(ui: &mut Ui, app: &mut App) {
     let t = app.theme;
-    let y = app.data.plan_year();
+    let y = app.view_year.unwrap_or_else(|| app.data.plan_year());
     let r = app.data.year_plan(y).ratings;
     let mut set: Option<(String, i32)> = None;
     card(ui, &t, "Rate each area, 1 to 10", "≡", "tap a bar", false, |ui| {
@@ -84,7 +85,7 @@ fn rate(ui: &mut Ui, app: &mut App) {
 
 fn wheel(ui: &mut Ui, app: &mut App) {
     let t = app.theme;
-    let y = app.data.plan_year();
+    let y = app.view_year.unwrap_or_else(|| app.data.plan_year());
     let r = app.data.year_plan(y).ratings;
     let rated: Vec<i32> = LIFE_AREAS.iter().filter_map(|a| r.get(*a).copied()).filter(|v| *v > 0).collect();
     let avg = if rated.is_empty() { String::new() } else { format!("avg {:.1}", rated.iter().sum::<i32>() as f32 / rated.len() as f32) };
@@ -121,7 +122,7 @@ fn wheel(ui: &mut Ui, app: &mut App) {
 
 fn goals(ui: &mut Ui, app: &mut App) {
     let t = app.theme;
-    let y = app.data.plan_year();
+    let y = app.view_year.unwrap_or_else(|| app.data.plan_year());
     let goals: Vec<Goal> = app.data.goals.iter().filter(|g| !g.deleted && g.year == y).cloned().collect();
     let mut changes: Vec<(String, Box<dyn FnOnce(&mut Goal)>)> = vec![];
     let mut new_goal = None;

@@ -5,10 +5,19 @@ import CoreGraphics
 extension PlanItem {
     func occurs(on k: String) -> Bool {
         guard !deleted, let start = date else { return false }
-        if repeatDays.isEmpty { return start == k }
+        if let end = endDate, k > end { return false }
+        if repeatDays.isEmpty { return endDate == nil ? start == k : k >= start }
         return k >= start && repeatDays.contains(DateKey.weekday(k))
     }
     func isDone(on k: String) -> Bool { doneDates.contains(k) }
+    /// A one-off item that lasts more than one day: drawn as one block across its days.
+    var isMultiDay: Bool { repeatDays.isEmpty && date != nil && (endDate ?? "") > (date ?? "") }
+    /// "Dec 28 → Dec 30" for multi-day items, "until Jan 5" for repeats that stop; "" otherwise.
+    var spanLabel: String {
+        guard let end = endDate, end != date, let start = date else { return "" }
+        let f = { (k: String) in DateKey.date(k).map { $0.formatted(.dateTime.month(.abbreviated).day()) } ?? k }
+        return repeatDays.isEmpty ? "\(f(start)) → \(f(end))" : "until \(f(end))"
+    }
 }
 
 extension Habit {
@@ -32,7 +41,20 @@ extension Habit {
 
 extension PlannerData {
     var liveItems: [PlanItem] { items.filter { !$0.deleted } }
-    var liveHabits: [Habit] { habits.filter { !$0.deleted } }
+    /// Live habits in the user's order (`order`, else list position).
+    var liveHabits: [Habit] {
+        habits.enumerated().filter { !$0.element.deleted }
+            .sorted { ($0.element.order ?? Double($0.offset), $0.offset) < ($1.element.order ?? Double($1.offset), $1.offset) }
+            .map(\.element)
+    }
+    /// Habit graph shade for a day, GitHub style: 0 = nothing done … 4 = every habit due that day done.
+    func habitLevel(on k: String) -> Int {
+        let hs = liveHabits
+        let done = hs.filter { $0.doneDates.contains(k) }.count
+        guard done > 0 else { return 0 }
+        let due = max(done, hs.filter { $0.isDue(on: k) }.count)
+        return min(4, Int((Double(done) / Double(due) * 4).rounded(.up)))
+    }
     var liveList: [ListItem] { list.filter { !$0.deleted } }
     var liveStreaks: [Streak] { streaks.filter { !$0.deleted } }
     var liveNotes: [Note] { notes.filter { !$0.deleted } }
@@ -106,7 +128,10 @@ extension PlanItem {
         let length = duration ?? 45
         n.time = min(max(0, Int((Double(minutes) / 15).rounded()) * 15), max(0, 24 * 60 - length))
         if repeatDays.isEmpty {
-            n.date = target
+            // a multi-day item moves as a whole: every date in its span shifts by the same number of days
+            let delta = DateKey.daysBetween(day, target)
+            n.date = date.map { DateKey.add(delta, to: $0) } ?? target
+            n.endDate = endDate.map { DateKey.add(delta, to: $0) }
             if let i = n.doneDates.firstIndex(of: day) { n.doneDates[i] = target }
         } else if target != day {
             let old = DateKey.weekday(day), new = DateKey.weekday(target)
@@ -208,4 +233,37 @@ enum FloatLayout {
 
 enum LifeAreas {
     static let all = ["Body", "Mind", "Work", "Money", "Love", "Family", "Fun", "Growth"]
+}
+
+/// Everything recorded on one day (Today's Day record) and a year in numbers (Year tab, looking back).
+extension PlannerData {
+    struct DayRecord { var addedItems: [PlanItem]; var addedList: [ListItem]; var addedNotes: [Note]; var doneItems: [PlanItem]; var habitsDone: [Habit]; var log: DayLog }
+    func record(on k: String) -> DayRecord {
+        let on = { (ms: Int64?) in ms.map { DateKey.key(Date(timeIntervalSince1970: Double($0) / 1000)) == k } ?? false }
+        return DayRecord(addedItems: items.filter { !$0.deleted && on($0.createdAt) },
+                         addedList: list.filter { !$0.deleted && on($0.createdAt) },
+                         addedNotes: notes.filter { !$0.deleted && on($0.createdAt) },
+                         doneItems: items(on: k).filter { $0.isDone(on: k) },
+                         habitsDone: habits.filter { !$0.deleted && $0.doneDates.contains(k) },
+                         log: day(k))
+    }
+    struct YearStats { var activeDays = 0, avgScore = 0.0, habitChecks = 0, itemsDone = 0, water = 0, pages = 0, moveMin = 0, lines = 0, goalsDone = 0, goals = 0; var avgSleep: Double? = nil }
+    func yearStats(_ y: Int, today: String) -> YearStats {
+        let p = "\(y)-"
+        let ds = days.filter { $0.id.hasPrefix(p) && $0.id <= today }
+        var s = YearStats()
+        s.water = ds.reduce(0) { $0 + $1.water }
+        s.pages = ds.reduce(0) { $0 + $1.pages }
+        s.moveMin = ds.reduce(0) { $0 + $1.move.reduce(0, +) }
+        s.lines = ds.filter { !$0.line.trimmingCharacters(in: .whitespaces).isEmpty }.count
+        let sl = ds.compactMap(\.sleep); s.avgSleep = sl.isEmpty ? nil : sl.reduce(0, +) / Double(sl.count)
+        s.habitChecks = habits.filter { !$0.deleted }.reduce(0) { $0 + $1.doneDates.filter { $0.hasPrefix(p) }.count }
+        s.itemsDone = items.reduce(0) { $0 + $1.doneDates.filter { $0.hasPrefix(p) }.count }
+        let gs = goals.filter { !$0.deleted && $0.year == y }
+        s.goals = gs.count; s.goalsDone = gs.filter { !$0.steps.isEmpty && $0.steps.allSatisfy(\.done) }.count
+        var k = "\(y)-01-01", total = 0.0
+        while k.hasPrefix(p) && k <= today { let f = scoreFraction(on: k); if f > 0 { s.activeDays += 1; total += f }; k = DateKey.add(1, to: k) }
+        s.avgScore = s.activeDays > 0 ? total / Double(s.activeDays) : 0
+        return s
+    }
 }

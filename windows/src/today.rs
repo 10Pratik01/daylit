@@ -8,12 +8,12 @@ use crate::ui::*;
 use chrono::{Datelike, Local, Timelike};
 use egui::{vec2, Align, Align2, FontId, Layout, Pos2, Rect, Sense, Stroke, Ui};
 
-pub const DEFAULTS: [&str; 14] = ["today", "dump", "top3", "plan", "water", "sleep", "move", "habits", "reading", "checkin", "list", "streaks", "oneline", "projects"];
+pub const DEFAULTS: [&str; 15] = ["today", "dump", "top3", "plan", "water", "sleep", "move", "habits", "reading", "checkin", "list", "streaks", "oneline", "projects", "record"];
 pub fn card_name(id: &str) -> &'static str {
     match id {
         "today" => "Today", "dump" => "Clear your head", "top3" => "Top 3", "plan" => "Today's plan", "water" => "Water", "sleep" => "Sleep",
         "move" => "Move", "habits" => "Habits", "reading" => "Reading", "checkin" => "Check-in", "list" => "The List", "streaks" => "Streaks",
-        "oneline" => "One line a day", "projects" => "Projects", _ => "Custom card",
+        "oneline" => "One line a day", "projects" => "Projects", "record" => "Day record", _ => "Custom card",
     }
 }
 pub fn ordered(d: &PlannerData) -> Vec<String> {
@@ -30,6 +30,7 @@ pub fn show(ui: &mut Ui, app: &mut App) {
     let cols = if w >= 1300.0 { 4 } else if w >= 960.0 { 3 } else if w >= 620.0 { 2 } else { 1 };
     let items: Vec<(String, usize)> = ordered(&app.data).into_iter().filter(|c| !app.data.prefs.hidden_cards.contains(c))
         .map(|c| { let span = match c.as_str() { "today" => 2, "habits" | "oneline" if cols >= 3 => 2, _ => 1 }; (c, span) }).collect();
+    crate::history::day_nav(ui, app);
     arrange_bar(ui, app);
     let mut all = items.clone();
     if !app.arranging { all.push(("add".into(), 1)); }
@@ -68,7 +69,7 @@ fn render_card(ui: &mut Ui, app: &mut App, id: &str) {
         "today" => hero(ui, app), "dump" => dump(ui, app), "top3" => top3(ui, app), "plan" => plan(ui, app),
         "water" => water(ui, app), "sleep" => sleep(ui, app), "move" => move_card(ui, app), "habits" => habits(ui, app),
         "reading" => reading(ui, app), "checkin" => checkin(ui, app), "list" => list(ui, app), "streaks" => streaks(ui, app),
-        "oneline" => oneline(ui, app), "projects" => projects(ui, app), "add" => add_tile(ui, app),
+        "oneline" => oneline(ui, app), "projects" => projects(ui, app), "record" => crate::history::record_card(ui, app), "add" => add_tile(ui, app),
         other => { if let Some(tr) = app.data.live_trackers().into_iter().find(|t| format!("tracker:{}", t.id) == other).cloned() { tracker_card(ui, app, &tr); } }
     }
 }
@@ -174,7 +175,7 @@ fn add_tile(ui: &mut Ui, app: &mut App) {
 fn hero(ui: &mut Ui, app: &mut App) {
     let t = app.theme;
     let now = Local::now();
-    let k = app.today();
+    let k = app.day();
     let d = &app.data;
     let frac = d.score_fraction(&k);
     let year = now.year();
@@ -240,7 +241,7 @@ fn dump(ui: &mut Ui, app: &mut App) {
 
 fn top3(ui: &mut Ui, app: &mut App) {
     let t = app.theme;
-    let k = app.today();
+    let k = app.day();
     let slots = app.data.day(&k).top3;
     let filled: Vec<_> = slots.iter().filter(|s| !s.text.is_empty()).collect();
     let trailing = format!("{}/{}", filled.iter().filter(|s| s.done).count(), filled.len().max(3));
@@ -263,7 +264,7 @@ fn top3(ui: &mut Ui, app: &mut App) {
 
 fn plan(ui: &mut Ui, app: &mut App) {
     let t = app.theme;
-    let k = app.today();
+    let k = app.day();
     let items = app.data.items_on(&k);
     let next_id = app.data.next_up(&k, dates::minutes_now()).map(|i| i.id);
     let trailing = format!("{} of {}", items.iter().filter(|i| i.is_done(&k)).count(), items.len());
@@ -287,7 +288,7 @@ fn plan(ui: &mut Ui, app: &mut App) {
                         let mut title = bold(&it.title, 14.0, if done { t.muted() } else { t.text });
                         if done { title = title.strikethrough(); }
                         ui.label(title);
-                        let sub: Vec<String> = [it.duration.map(dates::duration_label), (!it.repeat_days.is_empty()).then(|| "repeats".into())].into_iter().flatten().collect();
+                        let sub: Vec<String> = [it.duration.map(dates::duration_label), (!it.repeat_days.is_empty()).then(|| "repeats".into()), Some(it.span_label()).filter(|s| !s.is_empty())].into_iter().flatten().collect();
                         if !sub.is_empty() { ui.label(body(sub.join(" · "), 11.0, t.muted())); }
                     });
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| if check(ui, &t, done, 20.0).clicked() { toggle = Some(it.id.clone()); });
@@ -306,7 +307,7 @@ fn plan(ui: &mut Ui, app: &mut App) {
 
 fn water(ui: &mut Ui, app: &mut App) {
     let t = app.theme;
-    let k = app.today();
+    let k = app.day();
     let goal = app.data.prefs.water_goal.max(1);
     let n = app.data.day(&k).water;
     let mut set = None;
@@ -336,7 +337,7 @@ fn water(ui: &mut Ui, app: &mut App) {
 /// Past 7 nights ending today, hours over each bar, a dashed line at the week's average; "before" = the 7 nights before.
 fn sleep(ui: &mut Ui, app: &mut App) {
     let t = app.theme;
-    let k = app.today();
+    let k = app.day();
     let d = &app.data;
     let v = d.day(&k).sleep;
     let goal = d.prefs.sleep_goal;
@@ -426,7 +427,7 @@ fn projects(ui: &mut Ui, app: &mut App) {
 
 fn move_card(ui: &mut Ui, app: &mut App) {
     let t = app.theme;
-    let k = app.today();
+    let k = app.day();
     let goal = app.data.prefs.move_goal.max(1);
     let mins: i32 = app.data.day(&k).move_.iter().sum();
     let mut act: Option<i32> = None; // Some(n) add, Some(0) undo
@@ -449,7 +450,7 @@ fn move_card(ui: &mut Ui, app: &mut App) {
 
 fn habits(ui: &mut Ui, app: &mut App) {
     let t = app.theme;
-    let k = app.today();
+    let k = app.day();
     let habits: Vec<Habit> = app.data.live_habits().into_iter().cloned().collect();
     let due: Vec<_> = habits.iter().filter(|h| h.is_due(&k)).collect();
     let trailing = format!("{}/{} today", due.iter().filter(|h| h.done_on(&k)).count(), due.len());
@@ -483,7 +484,7 @@ fn habits(ui: &mut Ui, app: &mut App) {
 
 fn reading(ui: &mut Ui, app: &mut App) {
     let t = app.theme;
-    let k = app.today();
+    let k = app.day();
     let goal = app.data.prefs.reading_goal.max(1);
     let pages = app.data.day(&k).pages;
     let book = app.data.prefs.book.clone();
@@ -507,7 +508,7 @@ fn reading(ui: &mut Ui, app: &mut App) {
 
 fn checkin(ui: &mut Ui, app: &mut App) {
     let t = app.theme;
-    let k = app.today();
+    let k = app.day();
     let day = app.data.day(&k);
     let (mut mood, mut energy) = (None, None);
     card(ui, &t, "Check-in", "❤", "10 seconds", false, |ui| {
@@ -563,7 +564,7 @@ fn list(ui: &mut Ui, app: &mut App) {
         if let Some(v) = entry(ui, &mut buf, "Add to the list") { add = Some(v); }
     });
     app.put_input("list", buf);
-    let k = app.today();
+    let k = app.day();
     if let Some(id) = toggle { app.mutate(|d| upd(&mut d.list, &id, |x| x.done = !x.done)); }
     if let Some(id) = delete { app.mutate(|d| upd(&mut d.list, &id, |x| x.deleted = true)); }
     if let Some(it) = schedule { app.mutate(|d| { d.items.push(PlanItem { title: it.title.clone(), date: Some(k.clone()), ..Default::default() }); upd(&mut d.list, &it.id, |x| x.deleted = true); }); }
@@ -573,7 +574,7 @@ fn list(ui: &mut Ui, app: &mut App) {
 
 fn streaks(ui: &mut Ui, app: &mut App) {
     let t = app.theme;
-    let k = app.today();
+    let k = app.day();
     let streaks: Vec<Streak> = app.data.streaks.iter().filter(|s| !s.deleted).cloned().collect();
     let mut buf = app.input("streak");
     let (mut reset, mut delete, mut add) = (None, None, None);
@@ -606,7 +607,7 @@ fn streaks(ui: &mut Ui, app: &mut App) {
 
 fn oneline(ui: &mut Ui, app: &mut App) {
     let t = app.theme;
-    let k = app.today();
+    let k = app.day();
     let line = app.data.day(&k).line;
     let mut past: Vec<DayLog> = app.data.days.iter().filter(|d| d.id < k && !d.line.is_empty()).cloned().collect();
     past.sort_by(|a, b| b.id.cmp(&a.id));
@@ -631,7 +632,7 @@ fn oneline(ui: &mut Ui, app: &mut App) {
 
 pub fn tracker_card(ui: &mut Ui, app: &mut App, tr: &Tracker) {
     let t = app.theme;
-    let key = dates::period_key(tr.period, &app.today());
+    let key = dates::period_key(tr.period, &app.day());
     let e = tr.entries.get(&key).cloned().unwrap_or_default();
     let period = match tr.period { TrackerPeriod::Day => "today", TrackerPeriod::Week => "this week", TrackerPeriod::Month => "this month" };
     let trailing = if tr.kind == TrackerKind::Checklist { format!("{}/{} {period}", e.checks.iter().filter(|c| **c < tr.items.len()).count(), tr.items.len()) } else { period.to_string() };

@@ -75,9 +75,11 @@ fun ItemEditor(item: PlanItem, onDismiss: () -> Unit) {
     var duration by remember { mutableIntStateOf(item.duration ?: 0) }
     var repeat by remember { mutableStateOf(item.repeatDays) }
     var pickDate by remember { mutableStateOf(false) }
+    var until by remember { mutableStateOf(item.endDate) }
+    var pickUntil by remember { mutableStateOf(false) }
     var pickTime by remember { mutableStateOf(false) }
     EditorSheet("Plan item", onDismiss, onSave = {
-        Repo.updateItem(item.id) { it.copy(title = title.ifBlank { "Untitled" }, date = date, time = time, duration = duration.takeIf { d -> d > 0 }, repeatDays = repeat) }
+        Repo.updateItem(item.id) { it.copy(title = title.ifBlank { "Untitled" }, date = date, time = time, duration = duration.takeIf { d -> d > 0 }, repeatDays = repeat, endDate = until?.takeIf { u -> u > date }) }
         onDismiss()
     }, onDelete = { Repo.updateItem(item.id) { it.copy(deleted = true) }; onDismiss() }) {
         field(title, "Title", { title = it })
@@ -92,7 +94,17 @@ fun ItemEditor(item: PlanItem, onDismiss: () -> Unit) {
             Spacer(Modifier.width(8.dp))
             RoundIconButton(Icons.Default.Add, "Longer", filled = true) { duration = minOf(720, duration + 15) }
         }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            AccentButton(until?.let { "Until $it" } ?: (if (repeat.isEmpty()) "More than one day…" else "Stop repeating on…"), filled = false) { pickUntil = true }
+            if (until != null) TextButton({ until = null }) { Text("One day only", color = th.muted) }
+        }
         WeekdayPicker(repeat, "Repeats on") { repeat = it }
+    }
+    if (pickUntil) {
+        val state = rememberDatePickerState(initialSelectedDateMillis = LocalDate.parse(until ?: DateKey.add(1, date)).atStartOfDay().toInstant(ZoneOffset.UTC).toEpochMilli())
+        DatePickerDialog(onDismissRequest = { pickUntil = false }, confirmButton = {
+            TextButton({ state.selectedDateMillis?.let { until = Instant.ofEpochMilli(it).atZone(ZoneOffset.UTC).toLocalDate().toString() }; pickUntil = false }) { Text("OK") }
+        }) { DatePicker(state) }
     }
     if (pickDate) {
         val state = rememberDatePickerState(initialSelectedDateMillis = LocalDate.parse(date).atStartOfDay().toInstant(ZoneOffset.UTC).toEpochMilli())

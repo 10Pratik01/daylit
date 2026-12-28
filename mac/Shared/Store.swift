@@ -13,8 +13,25 @@ struct DeviceSettings: Codable, Equatable {
     var displayName = ""
     /// Hub version of this planner at the last sync (for the cheap change check).
     var version: Int64 = 0
+    /// This device's own look (not synced). nil = use the shared look in prefs.
+    var look: DeviceLook? = nil
 
     var env: String { mode == .combined ? "combined" : "mac" }
+}
+
+/// The look fields of Prefs, kept per device when "Use a different look on this device" is on.
+struct DeviceLook: Codable, Equatable {
+    var themeId = "ember"
+    var custom: ThemeColors? = nil
+    var glass = 0.06
+    var corner = 22.0
+    init(_ p: Prefs) { themeId = p.themeId; custom = p.custom; glass = p.glass; corner = p.corner }
+    func apply(to p: inout Prefs) { p.themeId = themeId; p.custom = custom; p.glass = glass; p.corner = corner }
+}
+
+extension PlannerData {
+    /// Prefs as this device draws them: the shared look, or the device's own when it has one.
+    func lookPrefs(_ device: DeviceSettings) -> Prefs { var p = prefs; device.look?.apply(to: &p); return p }
 }
 
 enum Store {

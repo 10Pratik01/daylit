@@ -7,7 +7,11 @@ use std::sync::LazyLock;
 pub enum Kind { Item, List }
 
 #[derive(Debug, Clone, PartialEq)]
-pub struct Parsed { pub kind: Kind, pub title: String, pub date: Option<String>, pub time: Option<i32>, pub duration: Option<i32>, pub repeat_days: Vec<u32> }
+pub struct Parsed {
+    pub kind: Kind, pub title: String, pub date: Option<String>, pub time: Option<i32>, pub duration: Option<i32>, pub repeat_days: Vec<u32>,
+    /// "3 days" / "for 2 weeks": last day (a repeat stops after it)
+    pub end_date: Option<String>,
+}
 
 fn weekday_of(s: &str) -> Option<u32> {
     Some(match s {
@@ -30,6 +34,8 @@ static H24: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^(\d{1,2}):(\d{2})$"
 static DUR_HM: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^(\d+)h(\d{1,2})m?$").unwrap());
 static DUR: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^(\d+(?:\.\d+)?)(m|min|mins|minute|minutes|h|hr|hrs|hour|hours)$").unwrap());
 static UNIT: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^(m|min|mins|minute|minutes|h|hr|hrs|hour|hours)$").unwrap());
+static HYPHEN: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)^(\d{1,2}(?::\d{2})?(?:am|pm|a|p)?)[-–—](\d{1,2}(?::\d{2})?(?:am|pm|a|p)?)$").unwrap());
+static SPAN1: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^(\d{1,3})-?(day|days|week|weeks)$").unwrap());
 static ORD: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(st|nd|rd|th)$").unwrap());
 
 pub fn capitalized(s: &str) -> String {
@@ -78,6 +84,54 @@ fn time_at(i: usize, low: &[String], used: &[bool]) -> Option<(i32, usize)> {
     None
 }
 
+/// A clock reading that may lack am/pm ("2", "2:30"); only used inside a range.
+struct Clock { m: i32, h: i32, mm: i32, suffix: bool, colon: bool, n: usize }
+impl Clock {
+    fn ambiguous(&self) -> bool { !self.suffix && (1..=12).contains(&self.h) }
+    fn both(&self) -> [i32; 2] { let v = (self.h % 12) * 60 + self.mm; [v, v + 720] }
+}
+fn clock_at(i: usize, low: &[String], used: &[bool]) -> Option<Clock> {
+    if i >= low.len() || used[i] { return None; }
+    let t = low[i].as_str();
+    if let Some((m, n)) = time_at(i, low, used) { if !H24.is_match(t) { return Some(Clock { m, h: 0, mm: 0, suffix: true, colon: false, n }); } }
+    let c = HM.captures(t)?;
+    let (h, mm): (i32, i32) = (c[1].parse().ok()?, c.get(2).map_or(Some(0), |x| x.as_str().parse().ok())?);
+    if h > 23 || mm > 59 { return None; }
+    Some(Clock { m: h * 60 + mm, h, mm, suffix: false, colon: c.get(2).is_some(), n: 1 })
+}
+/// "2pm to 3:30pm", "2-3pm", "1:30 to 2:30" → (start, end, tokens). Missing am/pm: the end is the first such time after the
+/// start, the start the last before the end; with neither, 1–6 o'clock means afternoon. Needs a colon, am/pm, noon or midnight
+/// somewhere, so "pages 10 to 20" stays text.
+fn range_at(i: usize, low: &[String], used: &[bool]) -> Option<(i32, i32, usize)> {
+    let a = clock_at(i, low, used)?;
+    let sep = i + a.n;
+    if sep >= low.len() || used[sep] || !["to", "till", "til", "until", "-", "–", "—"].contains(&low[sep].as_str()) { return None; }
+    let b = clock_at(sep + 1, low, used)?;
+    if !(a.suffix || b.suffix || a.colon || b.colon) { return None; }
+    let (start, end) = match (a.ambiguous(), b.ambiguous()) {
+        (false, false) => (Some(a.m), Some(b.m)),
+        (true, false) => (a.both().into_iter().filter(|v| *v < b.m).last(), Some(b.m)),
+        _ => {
+            let s = if a.ambiguous() { a.both()[if a.h <= 6 || a.h == 12 { 1 } else { 0 }] } else { a.m };
+            (Some(s), b.both().into_iter().find(|v| *v > s))
+        }
+    };
+    let (s, e) = (start?, end?);
+    (e > s).then_some((s, e, a.n + 1 + b.n))
+}
+/// "3 days", "two weeks", "3-day" → (days, tokens). "a"/"an" only after "for" / "next" ("for a week").
+fn span_at(i: usize, low: &[String], used: &[bool], after_for: bool) -> Option<(i64, usize)> {
+    if i >= low.len() || used[i] { return None; }
+    let t = low[i].as_str();
+    if let Some(c) = SPAN1.captures(t) { let v: i64 = c[1].parse().ok()?; if v > 0 { return Some((v * if c[2].starts_with('w') { 7 } else { 1 }, 1)); } }
+    let v: i64 = if t.chars().all(|c| c.is_ascii_digit()) && t.len() <= 3 { t.parse().ok()? } else if after_for || !matches!(t, "a" | "an") {
+        match t { "a" | "an" | "one" => 1, "two" => 2, "three" => 3, "four" => 4, "five" => 5, "six" => 6, "seven" => 7, "eight" => 8, "nine" => 9, "ten" => 10, _ => return None }
+    } else { return None };
+    let u = low.get(i + 1).filter(|_| !used[i + 1])?;
+    if v <= 0 || !["day", "days", "week", "weeks"].contains(&u.as_str()) { return None; }
+    Some((v * if u.starts_with('w') { 7 } else { 1 }, 2))
+}
+
 fn duration_at(i: usize, low: &[String], used: &[bool]) -> Option<(i32, usize)> {
     if i >= low.len() || used[i] { return None; }
     let t = low[i].as_str();
@@ -90,7 +144,11 @@ fn duration_at(i: usize, low: &[String], used: &[bool]) -> Option<(i32, usize)> 
 }
 
 pub fn parse(input: &str, r: &str, default_date: Option<&str>) -> Option<Parsed> {
-    let raw: Vec<&str> = input.split_whitespace().collect();
+    // "2pm-3:30pm" / "2-3pm" → three tokens, so the range rule below sees them
+    let raw: Vec<&str> = input.split_whitespace().flat_map(|w| match HYPHEN.captures(w) {
+        Some(c) => { let (a, b) = (c.get(1).unwrap(), c.get(2).unwrap()); vec![&w[a.start()..a.end()], "-", &w[b.start()..b.end()]] }
+        None => vec![w],
+    }).collect();
     if raw.is_empty() { return None; }
     let low: Vec<String> = raw.iter().map(|s| s.to_lowercase().trim_matches(|c| ",.;!".contains(c)).to_string()).collect();
     let n = raw.len();
@@ -98,16 +156,23 @@ pub fn parse(input: &str, r: &str, default_date: Option<&str>) -> Option<Parsed>
     let (mut date, mut time, mut duration): (Option<String>, Option<i32>, Option<i32>) = (None, None, None);
     let mut repeat: Vec<u32> = vec![];
     let mut tonight = false;
+    let mut span: i64 = 0;
 
     fn take(used: &mut [bool], low: &[String], from: usize, to: usize) {
         for u in used.iter_mut().take(to + 1).skip(from) { *u = true; }
-        if from > 0 && !used[from - 1] && (low[from - 1] == "at" || low[from - 1] == "on") { used[from - 1] = true; }
+        if from > 0 && !used[from - 1] && ["at", "on", "from"].contains(&low[from - 1].as_str()) { used[from - 1] = true; }
     }
     let tok = |used: &[bool], i: usize| -> Option<String> { if i < n && !used[i] { Some(low[i].clone()) } else { None } };
 
     let mut i = 0;
     while i < n {
         let Some(t) = tok(&used, i) else { i += 1; continue };
+        if t == "for" || t == "next" {
+            if let Some((d, len)) = span_at(i + 1, &low, &used, true) { span = d; take(&mut used, &low, i, i + len); i += len + 1; continue; }
+        }
+        if let Some((d, len)) = span_at(i, &low, &used, false) { span = d; take(&mut used, &low, i, i + len - 1); i += len; continue; }
+        // time ranges: "2pm to 3:30pm", "1:30 to 2:30"
+        if let Some((a, b, len)) = range_at(i, &low, &used) { time = Some(a); duration = Some(b - a); take(&mut used, &low, i, i + len - 1); i += len; continue; }
         if t == "for" {
             if let Some((m, len)) = duration_at(i + 1, &low, &used) { duration = Some(m); take(&mut used, &low, i, i + len); i += len + 1; continue; }
         }
@@ -149,12 +214,13 @@ pub fn parse(input: &str, r: &str, default_date: Option<&str>) -> Option<Parsed>
     }
 
     if tonight && time.is_none() { time = Some(19 * 60); }
-    if date.is_none() && time.is_none() && repeat.is_empty() {
-        return Some(Parsed { kind: Kind::List, title: capitalized(&raw.join(" ")), date: None, time: None, duration: None, repeat_days: vec![] });
+    if date.is_none() && time.is_none() && repeat.is_empty() && span == 0 {
+        return Some(Parsed { kind: Kind::List, title: capitalized(&input.split_whitespace().collect::<Vec<_>>().join(" ")), date: None, time: None, duration: None, repeat_days: vec![], end_date: None });
     }
     let title = capitalized(&raw.iter().enumerate().filter(|(i, _)| !used[*i]).map(|(_, s)| *s).collect::<Vec<_>>().join(" "));
     Some(Parsed {
         kind: Kind::Item, title: if title.is_empty() { "Untitled".into() } else { title },
+        end_date: (span > 1).then(|| dates::add(span - 1, date.as_deref().unwrap_or(default_date.unwrap_or(r)))),
         date: Some(date.unwrap_or_else(|| default_date.unwrap_or(r).to_string())), time, duration, repeat_days: repeat,
     })
 }
@@ -181,6 +247,7 @@ mod tests {
             assert_eq!(e["date"].as_str().map(String::from), p.date, "{input}");
             assert_eq!(e["time"].as_i64().map(|x| x as i32), p.time, "{input}");
             assert_eq!(e["duration"].as_i64().map(|x| x as i32), p.duration, "{input}");
+            assert_eq!(e.get("endDate").and_then(|x| x.as_str()).map(String::from), p.end_date, "{input}");
             assert_eq!(e["repeatDays"].as_array().unwrap().iter().map(|x| x.as_u64().unwrap() as u32).collect::<Vec<_>>(), p.repeat_days, "{input}");
         }
     }

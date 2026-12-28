@@ -8,7 +8,7 @@ struct TrackerCard: View {
     @State private var editing = false
 
     var body: some View {
-        let key = DateKey.periodKey(tracker.period, model.today)
+        let key = DateKey.periodKey(tracker.period, model.day)
         let e = tracker.entries[key] ?? TrackerEntry()
         Card(title: tracker.name, icon: icon, trailing: {
             HStack(spacing: 8) {
@@ -154,6 +154,8 @@ struct ItemEditor: View {
     @State private var date = Date()
     @State private var hasTime = false
     @State private var time = Date()
+    @State private var multiDay = false
+    @State private var until = Date()
 
     var body: some View {
         EditorSheet(title: "Plan item", onSave: save, onDelete: { model.delete(\.items, item.id); dismiss() }) {
@@ -164,10 +166,14 @@ struct ItemEditor: View {
             Stepper(value: Binding(get: { item.duration ?? 0 }, set: { item.duration = $0 > 0 ? $0 : nil }), in: 0...720, step: 15) {
                 LabeledContent("Duration", value: item.duration.map(DateKey.durationLabel) ?? "None")
             }
+            Toggle(item.repeatDays.isEmpty ? "Lasts more than one day" : "Stops repeating", isOn: $multiDay)
+            if multiDay { DatePicker("Until", selection: $until, in: date..., displayedComponents: .date) }
             WeekdayPicker(days: $item.repeatDays, label: "Repeats on")
         }
         .onAppear {
             date = item.date.flatMap(DateKey.date) ?? Date()
+            multiDay = item.endDate != nil
+            until = item.endDate.flatMap(DateKey.date) ?? date
             hasTime = item.time != nil
             time = DateKey.cal.date(bySettingHour: (item.time ?? 540) / 60, minute: (item.time ?? 540) % 60, second: 0, of: Date()) ?? Date()
         }
@@ -177,6 +183,8 @@ struct ItemEditor: View {
         var it = item
         it.date = DateKey.key(date)
         it.time = hasTime ? DateKey.minutesNow(time) : nil
+        let end = DateKey.key(until)
+        it.endDate = multiDay && end > (it.date ?? "") ? end : nil
         if it.title.trimmingCharacters(in: .whitespaces).isEmpty { it.title = "Untitled" }
         model.update(\.items, it.id) { $0 = it }
         dismiss()

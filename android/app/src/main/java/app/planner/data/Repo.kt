@@ -31,7 +31,18 @@ import javax.crypto.spec.GCMParameterSpec
     val displayName: String = "",
     /** Hub version of this planner at the last sync (for the cheap change check). */
     val version: Long = 0,
+    /** This device's own look; null = use the shared look in prefs. */
+    val look: DeviceLook? = null,
 ) { val env get() = if (mode == "combined") "combined" else "android" }
+
+/** The look fields of Prefs, kept per device when "Use a different look on this device" is on. */
+@Serializable data class DeviceLook(val themeId: String = "ember", val custom: ThemeColors? = null, val glass: Double = 0.06, val corner: Double = 22.0) {
+    fun applyTo(p: Prefs) = p.copy(themeId = themeId, custom = custom, glass = glass, corner = corner)
+    companion object { fun of(p: Prefs) = DeviceLook(p.themeId, p.custom, p.glass, p.corner) }
+}
+
+/** Prefs as this device draws them: the shared look, or the device's own when it has one. */
+fun PlannerData.lookPrefs(dev: DeviceSettings): Prefs = dev.look?.applyTo(prefs) ?: prefs
 
 /** One JSON file per environment in app-private storage. All access goes through [lock]. */
 class Store(private val dir: File) {
@@ -87,6 +98,9 @@ object Repo {
     val syncStatus = MutableStateFlow("")
 
     val today: String get() = DateKey.today()
+    /** The day Today shows: null = today; a past day picked with the day navigator. */
+    val viewDay = MutableStateFlow<String?>(null)
+    val day: String get() = viewDay.value?.let { minOf(it, today) } ?: today
     private var ready = false
 
     @Synchronized fun init(context: Context) {
@@ -168,6 +182,15 @@ object Repo {
         val next = f(existing ?: DayLog(id = k)).copy(updatedAt = nowMs())
         d.copy(days = if (existing != null) d.days.map { if (it.id == k) next else it } else d.days + next)
     }
+    /** Look changes go to this device only when it has its own look, otherwise to the shared (synced) prefs. */
+    fun updateLook(f: (Prefs) -> Prefs) {
+        val dev = _device.value
+        if (dev.look == null) { updatePrefs(f); return }
+        updateDevice { it.copy(look = DeviceLook.of(f(_data.value.lookPrefs(dev)))) }
+        onSaved?.invoke()
+    }
+    fun setOwnLook(on: Boolean) { updateDevice { it.copy(look = if (on) DeviceLook.of(_data.value.prefs) else null) }; onSaved?.invoke() }
+
     fun updatePrefs(f: (Prefs) -> Prefs) = mutate { it.copy(prefs = f(it.prefs).copy(updatedAt = nowMs())) }
     fun updateProfile(f: (Profile) -> Profile) = mutate { it.copy(profile = f(it.profile).copy(updatedAt = nowMs())) }
     fun updateYear(y: Int, f: (YearPlan) -> YearPlan) = mutate { d ->
@@ -182,7 +205,7 @@ object Repo {
         var p = NLParser.parse(text, ref ?: today, defaultDate) ?: return null
         if (forceItem && p.kind == Parsed.Kind.LIST) p = p.copy(kind = Parsed.Kind.ITEM, date = defaultDate ?: today)
         when (p.kind) {
-            Parsed.Kind.ITEM -> mutate { it.copy(items = it.items + PlanItem(title = p.title, date = p.date, time = p.time, duration = p.duration, repeatDays = p.repeatDays)) }
+            Parsed.Kind.ITEM -> mutate { it.copy(items = it.items + PlanItem(title = p.title, date = p.date, endDate = p.endDate, time = p.time, duration = p.duration, repeatDays = p.repeatDays, createdAt = nowMs())) }
             Parsed.Kind.LIST -> mutate { it.copy(list = it.list + ListItem(title = p.title)) }
         }
         return p
@@ -196,6 +219,25 @@ object Repo {
         if (new.date == old.date && new.time == old.time && new.repeatDays == old.repeatDays) return
         moveUndo.value = (moveUndo.value + old).takeLast(50)
         mutate { d -> d.copy(items = d.items.map { if (it.id == id) new else it }) }
+    }
+
+    /** Resize from the corner handle: new length and/or last day. Undoable like a move. */
+    fun resizeItem(id: String, duration: Int?, endDate: String?) {
+        val old = _data.value.items.firstOrNull { it.id == id } ?: return
+        if (old.duration == duration && old.endDate == endDate) return
+        moveUndo.value = (moveUndo.value + old).takeLast(50)
+        updateItem(id) { it.copy(duration = duration, endDate = endDate) }
+    }
+
+    /** Move a habit up (-1) or down (+1); every habit gets its new rank so the order syncs. */
+    fun moveHabit(id: String, delta: Int) {
+        val hs = _data.value.liveHabits.toMutableList()
+        val i = hs.indexOfFirst { it.id == id }
+        if (i < 0 || i + delta !in hs.indices) return
+        java.util.Collections.swap(hs, i, i + delta)
+        val rank = hs.withIndex().associate { it.value.id to it.index.toDouble() }
+        val t = nowMs()
+        mutate { d -> d.copy(habits = d.habits.map { h -> rank[h.id]?.takeIf { it != h.order }?.let { h.copy(order = it, updatedAt = t) } ?: h }) }
     }
 
     fun undoMove() {

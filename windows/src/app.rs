@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 pub struct AssistantInfo { pub enabled: bool, pub has_key: bool, pub provider: Option<String>, pub model: Option<String> }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub enum Tab { Today, Week, Year, Notes, Me }
+pub enum Tab { Today, Week, Habits, Year, Notes, Me }
 
 pub enum Editor { Item(PlanItem), Habit(Habit), Tracker(Tracker, bool) }
 
@@ -55,13 +55,17 @@ pub struct App {
     pub card_rects: HashMap<String, egui::Rect>,
     pub card_drag: Option<(String, egui::Vec2)>,
     pub grid_width: f32,
+    /// Looking back: the day Today shows (None = today), the Habits tab's week, the Year tab's year.
+    pub view_day: Option<String>,
+    pub habit_week: Option<String>,
+    pub view_year: Option<i32>,
 }
 
 impl App {
     pub fn new(store: Store) -> Self {
         let device = store.load_device();
         let data = store.load(device.env()).unwrap_or_else(|| { let d = seed(); let _ = store.save(&d, device.env()); d });
-        let theme = Theme::from(&data.prefs);
+        let theme = Theme::from(&{ let mut p = data.prefs.clone(); if let Some(l) = &device.look { l.apply(&mut p); } p });
         let name_buf = device.display_name.clone();
         Self {
             data, device, store, syncer: Syncer::new(), sync_status: String::new(), tab: Tab::Today, editor: None,
@@ -69,17 +73,19 @@ impl App {
             login_user: String::new(), login_pass: String::new(), auth_error: String::new(), signing_in: false, name_buf, move_undo: vec![],
             dirty_since: None, last_sync_try: Instant::now() - Duration::from_secs(120), theme, pending_push: true, pushing: false,
             assistant: None, ai_models: vec![], ai_provider_pick: "gemini".into(), chat: vec![], chat_busy: false, assistant_error: String::new(),
-            arranging: false, card_rects: HashMap::new(), card_drag: None, grid_width: 0.0,
+            arranging: false, card_rects: HashMap::new(), card_drag: None, grid_width: 0.0, view_day: None, habit_week: None, view_year: None,
         }
     }
 
     pub fn today(&self) -> String { dates::today() }
+    /// The day the Today tab is showing (a past day while looking back).
+    pub fn day(&self) -> String { let t = self.today(); self.view_day.clone().filter(|d| *d < t).unwrap_or(t) }
 
     // MARK: persistence
 
     pub fn mutate(&mut self, f: impl FnOnce(&mut PlannerData)) {
         f(&mut self.data);
-        self.theme = Theme::from(&self.data.prefs);
+        self.theme = Theme::from(&self.look_prefs());
         self.dirty_since.get_or_insert(Instant::now());
     }
 
@@ -95,7 +101,7 @@ impl App {
                     if env != self.device.env() { self.pending_push = true; continue; }   // switched environment mid-request
                     self.device.version = version;
                     let merged = merge(&self.data, &data);
-                    if merged != self.data { self.data = merged; self.theme = Theme::from(&self.data.prefs); let _ = self.store.save(&self.data, self.device.env()); }
+                    if merged != self.data { self.data = merged; self.theme = Theme::from(&self.look_prefs()); let _ = self.store.save(&self.data, self.device.env()); }
                     self.device.last_sync = Some(now_ms());
                     if let Some(n) = display_name { if n != self.device.display_name { self.name_buf = n.clone(); self.device.display_name = n; } }
                     self.store.save_device(&self.device);
@@ -120,7 +126,7 @@ impl App {
                         Ok(sync::AssistantReply::Chat { env, reply, data }) => {
                             self.chat.push(("assistant".into(), reply));
                             if let (Some(d), true) = (data, env == self.device.env()) {
-                                self.data = merge(&self.data, &d); self.theme = Theme::from(&self.data.prefs);
+                                self.data = merge(&self.data, &d); self.theme = Theme::from(&self.look_prefs());
                                 let _ = self.store.save(&self.data, self.device.env());
                             }
                         }
@@ -232,6 +238,28 @@ impl App {
         self.mutate(|d| if let Some(i) = d.items.iter_mut().find(|i| i.id == id) { *i = new; });
     }
 
+    /// Resize from the corner handle: new length and/or last day. Undoable like a move.
+    pub fn resize_item(&mut self, id: &str, duration: Option<i32>, end_date: Option<String>) {
+        let Some(old) = self.data.items.iter().find(|i| i.id == id).cloned() else { return };
+        if old.duration == duration && old.end_date == end_date { return; }
+        self.move_undo.push(old);
+        if self.move_undo.len() > 50 { self.move_undo.remove(0); }
+        self.mutate(|d| if let Some(i) = d.items.iter_mut().find(|i| i.id == id) { i.duration = duration; i.end_date = end_date; i.updated_at = now_ms(); });
+    }
+
+    /// Move a habit up (-1) or down (+1); every habit gets its new rank so the order syncs.
+    pub fn move_habit(&mut self, id: &str, delta: i64) {
+        let mut ids: Vec<String> = self.data.live_habits().iter().map(|h| h.id.clone()).collect();
+        let Some(i) = ids.iter().position(|x| x == id) else { return };
+        let j = i as i64 + delta;
+        if j < 0 || j >= ids.len() as i64 { return; }
+        ids.swap(i, j as usize);
+        let t = now_ms();
+        self.mutate(|d| for h in d.habits.iter_mut() {
+            if let Some(r) = ids.iter().position(|x| *x == h.id) { if h.order != Some(r as f64) { h.order = Some(r as f64); h.updated_at = t; } }
+        });
+    }
+
     pub fn undo_move(&mut self) {
         let Some(mut old) = self.move_undo.pop() else { return };
         old.updated_at = now_ms();   // newer than the move, so the undo also wins on other devices
@@ -244,7 +272,7 @@ impl App {
         self.device.mode = mode.into();
         self.store.save_device(&self.device);
         self.data = self.store.load(self.device.env()).unwrap_or_else(|| if mode == "combined" { PlannerData::default() } else { seed() });
-        self.theme = Theme::from(&self.data.prefs);
+        self.theme = Theme::from(&self.look_prefs());
         self.sync_now();
     }
 
@@ -259,7 +287,7 @@ impl App {
         d.years.iter_mut().for_each(|r| r.updated_at = t); d.notes.iter_mut().for_each(|r| r.updated_at = t);
         d.trackers.iter_mut().for_each(|r| r.updated_at = t); d.projects.iter_mut().for_each(|r| r.updated_at = t);
         self.data = d;
-        self.theme = Theme::from(&self.data.prefs);
+        self.theme = Theme::from(&self.look_prefs());
         self.save_now();
     }
 
@@ -274,6 +302,21 @@ impl App {
             while day.top3.len() < 3 { day.top3.push(Top3Slot::default()); }
             f(day); day.touch();
         });
+    }
+    /// Prefs as this device draws them: the shared look, or the device's own when it has one.
+    pub fn look_prefs(&self) -> Prefs { let mut p = self.data.prefs.clone(); if let Some(l) = &self.device.look { l.apply(&mut p); } p }
+    /// Look changes go to this device only when it has its own look, otherwise to the shared (synced) prefs.
+    pub fn update_look(&mut self, f: impl FnOnce(&mut Prefs)) {
+        if self.device.look.is_none() { self.update_prefs(f); return; }
+        let mut p = self.look_prefs();
+        f(&mut p);
+        self.update_device(|d| d.look = Some(crate::store::DeviceLook::of(&p)));
+        self.theme = Theme::from(&self.look_prefs());
+    }
+    pub fn set_own_look(&mut self, on: bool) {
+        let l = on.then(|| crate::store::DeviceLook::of(&self.data.prefs));
+        self.update_device(|d| d.look = l);
+        self.theme = Theme::from(&self.look_prefs());
     }
     pub fn update_prefs(&mut self, f: impl FnOnce(&mut Prefs)) { self.mutate(|d| { f(&mut d.prefs); d.prefs.updated_at = now_ms(); }); }
     pub fn update_profile(&mut self, f: impl FnOnce(&mut Profile)) { self.mutate(|d| { f(&mut d.profile); d.profile.updated_at = now_ms(); }); }
@@ -292,7 +335,7 @@ impl App {
         if force_item && p.kind == Kind::List { p.kind = Kind::Item; p.date = Some(default_date.unwrap_or(&today).to_string()); }
         let q = p.clone();
         self.mutate(|d| match q.kind {
-            Kind::Item => d.items.push(PlanItem { title: q.title, date: q.date, time: q.time, duration: q.duration, repeat_days: q.repeat_days, ..Default::default() }),
+            Kind::Item => d.items.push(PlanItem { title: q.title, date: q.date, end_date: q.end_date, time: q.time, duration: q.duration, repeat_days: q.repeat_days, created_at: Some(now_ms()), ..Default::default() }),
             Kind::List => d.list.push(ListItem { title: q.title, ..Default::default() }),
         });
         Some(p)
@@ -327,6 +370,21 @@ mod tests {
     fn app() -> (App, std::path::PathBuf) {
         let dir = std::env::temp_dir().join(format!("planner-app-{}", new_id()));
         (App::new(Store::at(dir.clone())), dir)
+    }
+
+    #[test]
+    fn device_look_stays_on_this_device() {
+        let (mut a, dir) = app();
+        a.update_look(|p| p.theme_id = "ocean".into());
+        assert_eq!(a.data.prefs.theme_id, "ocean");
+        a.set_own_look(true);
+        a.update_look(|p| { p.theme_id = "forest".into(); p.corner = 10.0; });
+        assert_eq!(a.data.prefs.theme_id, "ocean", "own look: synced prefs untouched");
+        assert_eq!(a.look_prefs().theme_id, "forest");
+        assert_eq!(Store::at(dir.clone()).load_device().look.map(|l| l.corner), Some(10.0));
+        a.set_own_look(false);
+        assert_eq!(a.look_prefs().theme_id, "ocean");
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]

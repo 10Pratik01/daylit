@@ -113,11 +113,15 @@ fn you(ui: &mut Ui, app: &mut App) {
 
 fn look(ui: &mut Ui, app: &mut App) {
     let t = app.theme;
-    let p = app.data.prefs.clone();
+    let p = app.look_prefs();
+    let mut own = app.device.look.is_some();
     let mut pick: Option<&str> = None;
     let mut custom: Option<ThemeColors> = None;
     let (mut glass, mut corner) = (p.glass, p.corner);
     card(ui, &t, "Look", "🎨", "8 looks + custom", false, |ui| {
+        ui.checkbox(&mut own, bold("Use a different look on this PC", 13.0, t.text));
+        ui.label(body(if own { "Changes here stay on this PC. Your other devices keep their own look." } else { "Off: every signed-in device shares the same look." }, 11.0, t.muted()));
+        ui.add_space(6.0);
         egui::Grid::new("themes").num_columns(4).spacing(vec2(8.0, 8.0)).show(ui, |ui| {
             for (i, pr) in PRESETS.iter().enumerate() {
                 let sel = p.theme_id == pr.id;
@@ -155,9 +159,10 @@ fn look(ui: &mut Ui, app: &mut App) {
         ui.horizontal(|ui| { ui.label(body("Glass", 13.0, t.text)); ui.add(egui::Slider::new(&mut glass, 0.0..=0.25).show_value(false)); });
         ui.horizontal(|ui| { ui.label(body("Corners", 13.0, t.text)); ui.add(egui::Slider::new(&mut corner, 4.0..=32.0).show_value(false)); });
     });
-    if let Some(id) = pick { app.update_prefs(|p| p.theme_id = id.into()); }
-    if let Some(c) = custom { app.update_prefs(|p| { p.custom = Some(c); p.theme_id = "custom".into(); }); }
-    if glass != p.glass || corner != p.corner { app.update_prefs(|p| { p.glass = glass; p.corner = corner; }); }
+    if own != app.device.look.is_some() { app.set_own_look(own); }
+    if let Some(id) = pick { app.update_look(|p| p.theme_id = id.into()); }
+    if let Some(c) = custom { app.update_look(|p| { p.custom = Some(c); p.theme_id = "custom".into(); }); }
+    if glass != p.glass || corner != p.corner { app.update_look(|p| { p.glass = glass; p.corner = corner; }); }
 }
 
 fn env(ui: &mut Ui, app: &mut App) {
@@ -391,7 +396,7 @@ fn widgets_card(ui: &mut Ui, app: &mut App) {
     let mut toggles = vec![];
     card(ui, &t, "Desktop widgets", "🗗", "always on top", false, |ui| {
         ui.label(body("Small windows that stay on your desktop. Drag them anywhere; Water and Habits work right from the widget.", 11.0, t.muted()));
-        for (id, label) in [("today", "Today"), ("water", "Water"), ("habits", "Habits"), ("upnext", "Up next")] {
+        for (id, label) in [("today", "Today"), ("water", "Water"), ("habits", "Habits"), ("habitgraph", "Habit graph"), ("upnext", "Up next")] {
             let mut on = app.device.widgets.iter().any(|w| w == id);
             if ui.checkbox(&mut on, body(label, 13.0, t.text)).changed() { toggles.push((id, on)); }
         }
@@ -431,6 +436,9 @@ pub fn editors(ctx: &egui::Context, app: &mut App) {
                     let mut dur = it.duration.unwrap_or(0);
                     ui.horizontal(|ui| { ui.label("Duration"); ui.add(egui::DragValue::new(&mut dur).range(0..=720).speed(15).suffix(" min")); });
                     it.duration = (dur > 0).then_some(dur);
+                    let mut until = it.end_date.clone().unwrap_or_default();
+                    ui.horizontal(|ui| { ui.label(if it.repeat_days.is_empty() { "Until (more than one day)" } else { "Stop repeating on" }); ui.add(egui::TextEdit::singleline(&mut until).hint_text("yyyy-mm-dd").desired_width(110.0)); });
+                    it.end_date = dates::date(&until).is_some().then_some(until).filter(|u| it.date.as_deref().is_some_and(|s| u.as_str() > s));
                     weekday_picker(ui, &t, &mut it.repeat_days, "Repeats on");
                     ui.horizontal(|ui| {
                         if ui.button(body("Delete", 13.0, egui::Color32::from_rgb(229, 72, 77))).clicked() { let id = it.id.clone(); action = Some(Box::new(move |a| a.mutate(|d| upd(&mut d.items, &id, |x| x.deleted = true)))); close = true; }

@@ -9,6 +9,7 @@ struct Parsed: Equatable {
     var time: Int?
     var duration: Int?
     var repeatDays: [Int]
+    var endDate: String? = nil    // "3 days" / "for 2 weeks": last day (a repeat stops after it)
 }
 
 enum NLParser {
@@ -24,7 +25,11 @@ enum NLParser {
     ]
 
     static func parse(_ input: String, ref: String = DateKey.today, defaultDate: String? = nil) -> Parsed? {
-        let raw = input.split(whereSeparator: \.isWhitespace).map(String.init)
+        // "2pm-3:30pm" / "2-3pm" → three tokens, so the range rule below sees them
+        let raw = input.split(whereSeparator: \.isWhitespace).map(String.init).flatMap { w -> [String] in
+            guard let m = match(w, #"(?i)^(\d{1,2}(?::\d{2})?(?:am|pm|a|p)?)[-–—](\d{1,2}(?::\d{2})?(?:am|pm|a|p)?)$"#) else { return [w] }
+            return [m[1], "-", m[2]]
+        }
         guard !raw.isEmpty else { return nil }
         let low = raw.map { $0.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: ",.;!")) }
         var used = Array(repeating: false, count: raw.count)
@@ -35,11 +40,12 @@ enum NLParser {
         var duration: Int?
         var repeatDays: [Int] = []
         var tonight = false
+        var span = 0
 
         func take(_ range: ClosedRange<Int>) {
             for i in range { used[i] = true }
             let p = range.lowerBound - 1
-            if p >= 0, !used[p], low[p] == "at" || low[p] == "on" { used[p] = true }
+            if p >= 0, !used[p], ["at", "on", "from"].contains(low[p]) { used[p] = true }
         }
         func tok(_ i: Int) -> String? { i < n && !used[i] ? low[i] : nil }
 
@@ -47,11 +53,18 @@ enum NLParser {
         while i < n {
             guard let t = tok(i) else { i += 1; continue }
 
+            // for / next <N days|weeks>, or just "3 days"
+            if t == "for" || t == "next", let (days, len) = spanAt(i + 1, low, used, afterFor: true) {
+                span = days; take(i...(i + len)); i += len + 1; continue
+            }
             // for <duration>
             if t == "for", let (mins, len) = durationAt(i + 1, low, used) {
                 duration = mins
                 take(i...(i + len)); i += len + 1; continue
             }
+            if let (days, len) = spanAt(i, low, used, afterFor: false) { span = days; take(i...(i + len - 1)); i += len; continue }
+            // time ranges: "2pm to 3:30pm", "1:30 to 2:30"
+            if let (a, b, len) = rangeAt(i, low, used) { time = a; duration = b - a; take(i...(i + len - 1)); i += len; continue }
             // every <days> / every day
             if t == "every" {
                 var j = i + 1, days: [Int] = []
@@ -93,14 +106,15 @@ enum NLParser {
         }
 
         if tonight && time == nil { time = 19 * 60 }
-        let isItem = date != nil || time != nil || !repeatDays.isEmpty
+        let isItem = date != nil || time != nil || !repeatDays.isEmpty || span > 0
         guard isItem else {
-            let whole = raw.joined(separator: " ")
+            let whole = input.split(whereSeparator: \.isWhitespace).joined(separator: " ")
             return Parsed(kind: .list, title: capitalized(whole), date: nil, time: nil, duration: nil, repeatDays: [])
         }
         if date == nil { date = defaultDate ?? ref }
         let title = capitalized(raw.indices.filter { !used[$0] }.map { raw[$0] }.joined(separator: " "))
-        return Parsed(kind: .item, title: title.isEmpty ? "Untitled" : title, date: date, time: time, duration: duration, repeatDays: repeatDays)
+        return Parsed(kind: .item, title: title.isEmpty ? "Untitled" : title, date: date, time: time, duration: duration, repeatDays: repeatDays,
+                      endDate: span > 1 ? date.map { DateKey.add(span - 1, to: $0) } : nil)
     }
 
     // MARK: helpers
@@ -155,6 +169,50 @@ enum NLParser {
         let pm = suffix.hasPrefix("p")
         if hh == 12 { hh = 0 }
         return (hh + (pm ? 12 : 0)) * 60 + mm
+    }
+
+    /// A clock reading that may lack am/pm ("2", "2:30"); only used inside a range. (minutes, hour, minute, has am/pm, has colon, tokens)
+    static func clockAt(_ i: Int, _ low: [String], _ used: [Bool]) -> (m: Int, h: Int, mm: Int, suffix: Bool, colon: Bool, n: Int)? {
+        guard i < low.count, !used[i] else { return nil }
+        let t = low[i]
+        if let (m, len) = timeAt(i, low, used), match(t, #"^\d{1,2}:\d{2}$"#) == nil { return (m, 0, 0, true, false, len) }
+        guard let m = match(t, #"^(\d{1,2})(?::(\d{2}))?$"#), let h = Int(m[1]), h < 24 else { return nil }
+        let mm = Int(m[2]) ?? 0
+        guard mm < 60 else { return nil }
+        return (h * 60 + mm, h, mm, false, !m[2].isEmpty, 1)
+    }
+
+    static let rangeSeparators: Set<String> = ["to", "till", "til", "until", "-", "–", "—"]
+
+    /// "2pm to 3:30pm", "2-3pm", "1:30 to 2:30" → (start, end, tokens). Missing am/pm: the end is the first such time after the
+    /// start, the start the last before the end; with neither, 1–6 o'clock means afternoon. Needs a colon, am/pm, noon or
+    /// midnight somewhere, so "pages 10 to 20" stays text.
+    static func rangeAt(_ i: Int, _ low: [String], _ used: [Bool]) -> (Int, Int, Int)? {
+        guard let a = clockAt(i, low, used), i + a.n < low.count, !used[i + a.n], rangeSeparators.contains(low[i + a.n]),
+              let b = clockAt(i + a.n + 1, low, used), a.suffix || b.suffix || a.colon || b.colon else { return nil }
+        func amb(_ x: (m: Int, h: Int, mm: Int, suffix: Bool, colon: Bool, n: Int)) -> Bool { !x.suffix && (1...12).contains(x.h) }
+        func both(_ x: (m: Int, h: Int, mm: Int, suffix: Bool, colon: Bool, n: Int)) -> [Int] { let v = (x.h % 12) * 60 + x.mm; return [v, v + 720] }
+        var start: Int?, end: Int?
+        if !amb(a) && !amb(b) { start = a.m; end = b.m }
+        else if amb(a) && !amb(b) { end = b.m; start = both(a).last { $0 < b.m } }
+        else {
+            let s = amb(a) ? both(a)[a.h <= 6 || a.h == 12 ? 1 : 0] : a.m
+            start = s; end = both(b).first { $0 > s }
+        }
+        guard let s = start, let e = end, e > s else { return nil }
+        return (s, e, a.n + 1 + b.n)
+    }
+
+    static let numberWords: [String: Int] = ["a": 1, "an": 1, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10]
+
+    /// "3 days", "two weeks", "3-day" → (days, tokens). "a"/"an" only after "for" / "next" ("for a week").
+    static func spanAt(_ i: Int, _ low: [String], _ used: [Bool], afterFor: Bool) -> (Int, Int)? {
+        guard i < low.count, !used[i] else { return nil }
+        let t = low[i]
+        if let m = match(t, #"^(\d{1,3})-?(day|days|week|weeks)$"#), let v = Int(m[1]), v > 0 { return (v * (m[2].hasPrefix("w") ? 7 : 1), 1) }
+        let v = match(t, #"^\d{1,3}$"#) != nil ? Int(t) : (afterFor || !["a", "an"].contains(t)) ? numberWords[t] : nil
+        guard let v, v > 0, i + 1 < low.count, !used[i + 1], ["day", "days", "week", "weeks"].contains(low[i + 1]) else { return nil }
+        return (v * (low[i + 1].hasPrefix("w") ? 7 : 1), 2)
     }
 
     /// Returns (minutes, tokens consumed) for "45 min", "1h", "1.5h", "1h30", "2 hours", "90m".

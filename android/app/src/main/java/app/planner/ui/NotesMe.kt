@@ -1,6 +1,7 @@
 package app.planner.ui
 
 import androidx.compose.runtime.mutableStateListOf
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentType
@@ -140,14 +141,23 @@ private fun ProfileCard(d: PlannerData) {
 @Composable
 private fun LookCard(d: PlannerData) {
     val th = t()
-    val p = d.prefs
+    val dev by Repo.device.collectAsStateWithLifecycle()
+    val p = d.lookPrefs(dev)
     var editing by remember { mutableStateOf<String?>(null) }
     Card("Look", Icons.Default.Palette, trailing = { Trailing("8 looks + custom") }) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Use a different look on this phone", style = body(14.sp, th.text, FontWeight.SemiBold))
+                Text(if (dev.look != null) "Changes here stay on this phone. Your other devices keep their own look."
+                     else "Off: every signed-in device shares the same look.", style = body(11.sp, th.muted))
+            }
+            Switch(dev.look != null, { Repo.setOwnLook(it) }, colors = SwitchDefaults.colors(checkedTrackColor = th.accent))
+        }
         Themes.presets.chunked(4).forEach { row ->
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 row.forEach { preset ->
                     val sel = p.themeId == preset.id
-                    Column(Modifier.weight(1f).clickable { Repo.updatePrefs { it.copy(themeId = preset.id) } }, horizontalAlignment = Alignment.CenterHorizontally) {
+                    Column(Modifier.weight(1f).clickable { Repo.updateLook { it.copy(themeId = preset.id) } }, horizontalAlignment = Alignment.CenterHorizontally) {
                         Box(Modifier.fillMaxWidth().height(44.dp).clip(RoundedCornerShape(9.dp)).background(hex(preset.colors.bg))
                             .border(if (sel) 2.dp else 1.dp, if (sel) th.accent else th.stroke, RoundedCornerShape(9.dp)), contentAlignment = Alignment.BottomEnd) {
                             Box(Modifier.padding(6.dp).size(12.dp).clip(CircleShape).background(hex(preset.colors.accent)))
@@ -170,9 +180,9 @@ private fun LookCard(d: PlannerData) {
             }
         }
         Text("Glass", style = body(13.sp, th.text))
-        Slider(p.glass.toFloat(), { v -> Repo.updatePrefs { it.copy(glass = v.toDouble()) } }, valueRange = 0f..0.25f)
+        Slider(p.glass.toFloat(), { v -> Repo.updateLook { it.copy(glass = v.toDouble()) } }, valueRange = 0f..0.25f)
         Text("Corners", style = body(13.sp, th.text))
-        Slider(p.corner.toFloat(), { v -> Repo.updatePrefs { it.copy(corner = v.toDouble()) } }, valueRange = 4f..32f)
+        Slider(p.corner.toFloat(), { v -> Repo.updateLook { it.copy(corner = v.toDouble()) } }, valueRange = 4f..32f)
     }
     editing?.let { key -> ColorDialog(key, Themes.colors(p)) { editing = null } }
 }
@@ -185,7 +195,7 @@ private fun ColorDialog(key: String, current: ThemeColors, onDone: () -> Unit) {
     fun apply(h: String) {
         if (!Regex("^#?[0-9a-fA-F]{6}$").matches(h)) return
         val v = if (h.startsWith("#")) h.uppercase() else "#${h.uppercase()}"
-        Repo.updatePrefs { p ->
+        Repo.updateLook { p ->
             val c = Themes.colors(p)
             p.copy(themeId = "custom", custom = when (key) { "bg" -> c.copy(bg = v); "surface" -> c.copy(surface = v); "text" -> c.copy(text = v); else -> c.copy(accent = v) })
         }

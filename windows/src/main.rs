@@ -2,6 +2,7 @@
 
 mod app;
 mod dates;
+mod history;
 mod logic;
 mod model;
 mod parser;
@@ -44,6 +45,7 @@ impl eframe::App for PlannerApp {
             match app.tab {
                 Tab::Today => today::show(ui, app),
                 Tab::Week => week::show(ui, app),
+                Tab::Habits => history::habits(ui, app),
                 Tab::Year => year::show(ui, app),
                 Tab::Notes => screens::notes(ui, app),
                 Tab::Me => screens::me(ui, app),
@@ -78,7 +80,7 @@ fn header(ui: &mut egui::Ui, app: &mut App) {
             });
             if app.device.sync_enabled { ui.label(body(if app.sync_status == "Synced" { "☁✓" } else { "☁" }, 14.0, t.muted())).on_hover_text(&app.sync_status); }
             // Tab pill, centred in the remaining space.
-            let tabs = [(Tab::Today, "☀ Today".to_string()), (Tab::Week, "🗓 Week".into()), (Tab::Year, format!("◎ {year}")), (Tab::Notes, "📄 Notes".into()), (Tab::Me, "👤 Me".into())];
+            let tabs = [(Tab::Today, "☀ Today".to_string()), (Tab::Week, "🗓 Week".into()), (Tab::Habits, "✔ Habits".into()), (Tab::Year, format!("◎ {year}")), (Tab::Notes, "📄 Notes".into()), (Tab::Me, "👤 Me".into())];
             let pill_w = 470.0;
             let pad = ((ui.available_width() - pill_w) / 2.0 - 120.0).max(0.0);
             ui.add_space(pad);

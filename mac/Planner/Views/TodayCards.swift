@@ -19,7 +19,7 @@ struct WaterCard: View {
     @Environment(AppModel.self) private var model
     @Environment(\.theme) private var t
     var body: some View {
-        let k = model.today, goal = max(1, model.data.prefs.waterGoal)
+        let k = model.day, goal = max(1, model.data.prefs.waterGoal)
         let n = model.data.day(k).water
         Card(title: "Water", icon: "drop.fill", trailing: { Text("goal \(goal)") }) {
             HStack(alignment: .bottom, spacing: 14) {
@@ -40,7 +40,7 @@ struct WaterCard: View {
             }
         }
     }
-    func set(_ v: Int) { model.updateDay(model.today) { $0.water = max(0, min(40, v)) } }
+    func set(_ v: Int) { model.updateDay(model.day) { $0.water = max(0, min(40, v)) } }
 }
 
 struct Glass: View {
@@ -66,7 +66,7 @@ struct SleepCard: View {
     @Environment(AppModel.self) private var model
     @Environment(\.theme) private var t
     var body: some View {
-        let k = model.today, d = model.data
+        let k = model.day, d = model.data
         let v = d.day(k).sleep
         let week = (0..<7).map { DateKey.add($0 - 6, to: k) }          // the past seven nights, oldest first
         let avg = d.sleepAverage(endingOn: k), before = d.sleepAverage(endingOn: DateKey.add(-7, to: k))
@@ -103,7 +103,7 @@ struct SleepCard: View {
             }
         }
     }
-    func set(_ v: Double) { model.updateDay(model.today) { $0.sleep = max(0, min(16, v)) } }
+    func set(_ v: Double) { model.updateDay(model.day) { $0.sleep = max(0, min(16, v)) } }
 }
 
 // MARK: Move
@@ -112,7 +112,7 @@ struct MoveCard: View {
     @Environment(AppModel.self) private var model
     @Environment(\.theme) private var t
     var body: some View {
-        let k = model.today, goal = max(1, model.data.prefs.moveGoal)
+        let k = model.day, goal = max(1, model.data.prefs.moveGoal)
         let mins = model.data.day(k).move.reduce(0, +)
         Card(title: "Move", icon: "figure.walk", trailing: { Text("goal \(goal) min") }) {
             HStack(spacing: 14) {
@@ -163,7 +163,7 @@ struct HabitsCard: View {
     @State private var editing: Habit?
 
     var body: some View {
-        let k = model.today, habits = model.data.liveHabits
+        let k = model.day, habits = model.data.liveHabits
         let due = habits.filter { $0.isDue(on: k) }
         let week = (0..<7).map { DateKey.add($0, to: DateKey.weekStart(k)) }
         Card(title: "Habits", icon: "arrow.triangle.2.circlepath", trailing: {
@@ -267,7 +267,7 @@ struct ReadingCard: View {
     @Environment(AppModel.self) private var model
     @Environment(\.theme) private var t
     var body: some View {
-        let k = model.today, goal = max(1, model.data.prefs.readingGoal)
+        let k = model.day, goal = max(1, model.data.prefs.readingGoal)
         let pages = model.data.day(k).pages
         Card(title: "Reading", icon: "book.fill", trailing: { Text("\(goal) pages a day") }) {
             InlineField(placeholder: "What are you reading?", value: model.data.prefs.book, font: Fonts.body(15, .semibold)) { v in
@@ -287,7 +287,7 @@ struct ReadingCard: View {
             }
         }
     }
-    func set(_ v: Int) { model.updateDay(model.today) { $0.pages = max(0, min(2000, v)) } }
+    func set(_ v: Int) { model.updateDay(model.day) { $0.pages = max(0, min(2000, v)) } }
 }
 
 // MARK: Check-in
@@ -297,7 +297,7 @@ struct CheckInCard: View {
     @Environment(\.theme) private var t
     let moods = ["😞", "🙁", "😐", "🙂", "😄"]
     var body: some View {
-        let k = model.today, day = model.data.day(k)
+        let k = model.day, day = model.data.day(k)
         Card(title: "Check-in", icon: "heart.text.square.fill", trailing: { Text("10 seconds") }) {
             Text("MOOD").font(Fonts.label(9)).tracking(1.5).foregroundStyle(t.muted)
             HStack(spacing: 6) {
@@ -352,7 +352,7 @@ struct ListCard: View {
                 .padding(.vertical, 2)
                 .contextMenu {
                     Button("Schedule for today") {
-                        model.add(\.items, PlanItem(title: it.title, date: model.today))
+                        model.add(\.items, PlanItem(title: it.title, date: model.day, createdAt: nowMs()))
                         model.delete(\.list, it.id)
                     }
                     Button("Delete", role: .destructive) { model.delete(\.list, it.id) }
@@ -376,7 +376,7 @@ struct StreaksCard: View {
     @Environment(\.theme) private var t
     @State private var confirmReset: Streak?
     var body: some View {
-        let k = model.today
+        let k = model.day
         Card(title: "Streaks", icon: "flame.fill", trailing: { Text("days since") }) {
             let streaks = model.data.liveStreaks
             if streaks.isEmpty {
@@ -412,7 +412,7 @@ struct OneLineCard: View {
     @Environment(AppModel.self) private var model
     @Environment(\.theme) private var t
     var body: some View {
-        let k = model.today, d = model.data
+        let k = model.day, d = model.data
         let past = d.days.filter { $0.id < k && !$0.line.isEmpty }.sorted { $0.id > $1.id }
         let onThisDay = past.filter { $0.id.dropFirst(5) == k.dropFirst(5) }
         Card(title: "One line a day", icon: "pencil.line", trailing: { Text("\(past.count + (d.day(k).line.isEmpty ? 0 : 1)) written") }) {

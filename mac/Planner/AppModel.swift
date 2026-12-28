@@ -20,7 +20,11 @@ final class AppModel {
     @ObservationIgnored lazy var sync = SyncService(model: self)
 
     var today: String { DateKey.key(now) }
-    var theme: Theme { Theme(data.prefs) }
+    /// The day Today shows: nil = today; a past day picked with the day navigator (records stay per day).
+    var viewDay: String? = nil
+    var day: String { viewDay.map { min($0, today) } ?? today }
+    var theme: Theme { Theme(lookPrefs) }
+    var lookPrefs: Prefs { data.lookPrefs(device) }
 
     init() {
         let dev = Store.loadDevice()
@@ -131,6 +135,18 @@ final class AppModel {
         sync.changed()
     }
 
+    /// Move a habit up (-1) or down (+1) in the list; every habit gets its new rank so the order syncs.
+    func moveHabit(_ id: String, by delta: Int) {
+        var hs = data.liveHabits
+        guard let i = hs.firstIndex(where: { $0.id == id }), hs.indices.contains(i + delta) else { return }
+        hs.swapAt(i, i + delta)
+        let rank = Dictionary(uniqueKeysWithValues: hs.enumerated().map { ($1.id, Double($0)) })
+        let t = nowMs()
+        mutate { d in
+            for j in d.habits.indices { if let r = rank[d.habits[j].id], d.habits[j].order != r { d.habits[j].order = r; d.habits[j].updatedAt = t } }
+        }
+    }
+
     // MARK: calendar moves
 
     func moveItem(_ id: String, from day: String, to target: String, minutes: Int) {
@@ -140,6 +156,14 @@ final class AppModel {
         moveUndo.append(old)
         if moveUndo.count > 50 { moveUndo.removeFirst() }
         mutate { d in if let i = d.items.firstIndex(where: { $0.id == id }) { d.items[i] = new } }
+    }
+
+    /// Resize from the corner handle: new length and/or last day. Undoable like a move.
+    func resizeItem(_ id: String, duration: Int?, endDate: String?) {
+        guard let old = data.items.first(where: { $0.id == id }), old.duration != duration || old.endDate != endDate else { return }
+        moveUndo.append(old)
+        if moveUndo.count > 50 { moveUndo.removeFirst() }
+        update(\.items, id) { $0.duration = duration; $0.endDate = endDate }
     }
 
     func undoMove() {
@@ -176,6 +200,20 @@ final class AppModel {
         mutate { change(&$0.prefs); $0.prefs.updatedAt = nowMs() }
     }
 
+    /// Look changes go to this device only when it has its own look, otherwise to the shared (synced) prefs.
+    func updateLook(_ change: (inout Prefs) -> Void) {
+        guard device.look != nil else { updatePrefs(change); return }
+        var p = lookPrefs
+        change(&p)
+        updateDevice { $0.look = DeviceLook(p) }
+        refreshWidgets()
+    }
+
+    func setOwnLook(_ on: Bool) {
+        updateDevice { $0.look = on ? DeviceLook(data.prefs) : nil }
+        refreshWidgets()
+    }
+
     func updateProfile(_ change: (inout Profile) -> Void) {
         mutate { change(&$0.profile); $0.profile.updatedAt = nowMs() }
     }
@@ -200,7 +238,9 @@ final class AppModel {
         if forceItem && p.kind == .list { p = Parsed(kind: .item, title: p.title, date: defaultDate ?? today, time: nil, duration: nil, repeatDays: []) }
         switch p.kind {
         case .item:
-            add(\.items, PlanItem(title: p.title, date: p.date, time: p.time, duration: p.duration, repeatDays: p.repeatDays))
+            var it = PlanItem(title: p.title, date: p.date, time: p.time, duration: p.duration, repeatDays: p.repeatDays, createdAt: nowMs())
+            it.endDate = p.endDate
+            add(\.items, it)
         case .list:
             add(\.list, ListItem(title: p.title))
         }

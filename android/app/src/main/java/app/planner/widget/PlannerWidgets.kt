@@ -49,7 +49,7 @@ object PlannerWidgets {
             delay(1500)
             runCatching {
                 TodayWidget().updateAll(app); WaterWidget().updateAll(app)
-                HabitsWidget().updateAll(app); UpNextWidget().updateAll(app)
+                HabitsWidget().updateAll(app); UpNextWidget().updateAll(app); HabitGraphWidget().updateAll(app)
             }
         }
     }
@@ -79,6 +79,10 @@ private fun Shell(th: Theme, tab: String, content: @Composable ColumnScope.() ->
     )
 }
 
+/** The theme this device uses (its own look if it has one). */
+@Composable
+private fun widgetTheme(d: PlannerData): Theme { val dev by Repo.device.collectAsState(); return Theme.from(d.lookPrefs(dev)) }
+
 @Composable
 private fun Label(text: String, th: Theme) = Text(text.uppercase(), style = txt(th.text.copy(alpha = 0.6f), 10, bold = true))
 
@@ -104,7 +108,7 @@ class TodayWidget : GlanceAppWidget() {
 
 @Composable
 private fun TodayContent(d: PlannerData) {
-    val th = Theme.from(d.prefs)
+    val th = widgetTheme(d)
     val now = LocalDateTime.now()
     val k = now.toLocalDate().toString()
     val frac = d.scoreFraction(k).toFloat()
@@ -160,7 +164,7 @@ class WaterWidget : GlanceAppWidget() {
         start(context)
         provideContent {
             val d by Repo.data.collectAsState()
-            val th = Theme.from(d.prefs)
+            val th = widgetTheme(d)
             val goal = maxOf(1, d.prefs.waterGoal)
             val n = d.day(DateKey.today()).water
             Shell(th, "today") {
@@ -192,7 +196,7 @@ class HabitsWidget : GlanceAppWidget() {
         start(context)
         provideContent {
             val d by Repo.data.collectAsState()
-            val th = Theme.from(d.prefs)
+            val th = widgetTheme(d)
             val k = DateKey.today()
             val due = d.liveHabits.filter { it.isDue(k) }
             Shell(th, "today") {
@@ -214,6 +218,61 @@ class HabitsWidget : GlanceAppWidget() {
     }
 }
 
+// MARK: Habit graph
+
+/** Weeks as columns, Monday…Sunday down, GitHub style; future days left empty. */
+private fun heatBitmap(d: PlannerData, k: String, weeks: Int, th: Theme, cell: Int = 26, gap: Int = 6): Bitmap {
+    val bmp = Bitmap.createBitmap(weeks * (cell + gap) - gap, 7 * (cell + gap) - gap, Bitmap.Config.ARGB_8888)
+    val cv = android.graphics.Canvas(bmp)
+    val p = Paint(Paint.ANTI_ALIAS_FLAG)
+    val first = DateKey.add(-7 * (weeks - 1), DateKey.weekStart(k))
+    for (w in 0 until weeks) for (r in 0 until 7) {
+        val day = DateKey.add(w * 7 + r, first)
+        if (day > k) continue
+        val l = d.habitLevel(day)
+        p.style = Paint.Style.FILL
+        p.color = (if (l == 0) th.text.copy(alpha = 0.09f) else th.accent.copy(alpha = listOf(0.3f, 0.5f, 0.75f, 1f)[l - 1])).toArgb()
+        val rect = RectF((w * (cell + gap)).toFloat(), (r * (cell + gap)).toFloat(), (w * (cell + gap) + cell).toFloat(), (r * (cell + gap) + cell).toFloat())
+        cv.drawRoundRect(rect, cell * 0.25f, cell * 0.25f, p)
+        if (day == k) { p.style = Paint.Style.STROKE; p.strokeWidth = 3f; p.color = th.text.copy(alpha = 0.7f).toArgb(); cv.drawRoundRect(rect, cell * 0.25f, cell * 0.25f, p) }
+    }
+    return bmp
+}
+
+class HabitGraphWidget : GlanceAppWidget() {
+    override val sizeMode: SizeMode = SizeMode.Exact
+    override suspend fun provideGlance(context: Context, id: GlanceId) {
+        start(context)
+        provideContent {
+            val d by Repo.data.collectAsState()
+            val th = widgetTheme(d)
+            val k = DateKey.today()
+            val size = LocalSize.current
+            val weeks = ((size.width.value - 28) / 15).toInt().coerceIn(6, 26)
+            val first = DateKey.add(-7 * (weeks - 1), DateKey.weekStart(k))
+            val checks = d.liveHabits.sumOf { h -> h.doneDates.count { it in first..k } }
+            Shell(th, "habits") {
+                Row(GlanceModifier.fillMaxWidth()) {
+                    Box(GlanceModifier.defaultWeight()) { Label("Habit graph", th) }
+                    Text("$checks check-ins", style = txt(th.muted, 10))
+                }
+                Spacer(GlanceModifier.height(8.dp))
+                Image(ImageProvider(heatBitmap(d, k, weeks, th)), "Habit graph: the brighter a day, the more habits done",
+                    modifier = GlanceModifier.fillMaxWidth().defaultWeight(), contentScale = androidx.glance.layout.ContentScale.Fit)
+                if (size.height.value > 150) Row(GlanceModifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(java.time.LocalDate.parse(first).format(DateTimeFormatter.ofPattern("MMM d")), style = txt(th.muted, 9), modifier = GlanceModifier.defaultWeight())
+                    Text("Less ", style = txt(th.muted, 9))
+                    (0..4).forEach { l ->
+                        Box(GlanceModifier.size(9.dp).cornerRadius(2.dp).background(c(if (l == 0) th.text.copy(alpha = 0.09f) else th.accent.copy(alpha = listOf(0.3f, 0.5f, 0.75f, 1f)[l - 1])))) {}
+                        Spacer(GlanceModifier.width(2.dp))
+                    }
+                    Text(" More", style = txt(th.muted, 9))
+                }
+            }
+        }
+    }
+}
+
 // MARK: Up next
 
 class UpNextWidget : GlanceAppWidget() {
@@ -221,7 +280,7 @@ class UpNextWidget : GlanceAppWidget() {
         start(context)
         provideContent {
             val d by Repo.data.collectAsState()
-            val th = Theme.from(d.prefs)
+            val th = widgetTheme(d)
             val k = DateKey.today(); val tomorrow = DateKey.add(1, k)
             val nowMin = DateKey.minutesNow()
             val rows = d.itemsOn(k).filter { !it.isDone(k) && (it.time == null || it.time >= nowMin) }.map { "Today" to it } +
@@ -273,4 +332,5 @@ class ToggleItemAction : ActionCallback {
 class TodayWidgetReceiver : GlanceAppWidgetReceiver() { override val glanceAppWidget: GlanceAppWidget = TodayWidget() }
 class WaterWidgetReceiver : GlanceAppWidgetReceiver() { override val glanceAppWidget: GlanceAppWidget = WaterWidget() }
 class HabitsWidgetReceiver : GlanceAppWidgetReceiver() { override val glanceAppWidget: GlanceAppWidget = HabitsWidget() }
+class HabitGraphWidgetReceiver : GlanceAppWidgetReceiver() { override val glanceAppWidget: GlanceAppWidget = HabitGraphWidget() }
 class UpNextWidgetReceiver : GlanceAppWidgetReceiver() { override val glanceAppWidget: GlanceAppWidget = UpNextWidget() }

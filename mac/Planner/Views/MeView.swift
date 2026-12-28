@@ -54,11 +54,20 @@ struct LookSection: View {
     @Environment(AppModel.self) private var model
     @Environment(\.theme) private var t
     var body: some View {
-        let p = model.data.prefs
+        let p = model.lookPrefs
         Card(title: "Look", icon: "paintpalette.fill", trailing: { Text("8 looks + custom") }) {
+            Toggle(isOn: Binding(get: { model.device.look != nil }, set: { model.setOwnLook($0) })) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Use a different look on this Mac").font(Fonts.body(13, .semibold))
+                    Text(model.device.look != nil ? "Changes here stay on this Mac. Your other devices keep their own look."
+                                                  : "Off: every signed-in device shares the same look.")
+                        .font(Fonts.body(11)).foregroundStyle(t.muted)
+                }
+            }
+            .toggleStyle(.switch).tint(t.accent)
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 4), spacing: 8) {
                 ForEach(Themes.presets) { preset in
-                    Button { model.updatePrefs { $0.themeId = preset.id } } label: {
+                    Button { model.updateLook { $0.themeId = preset.id } } label: {
                         VStack(spacing: 5) {
                             ZStack(alignment: .bottomTrailing) {
                                 RoundedRectangle(cornerRadius: 9).fill(Color(hex: preset.colors.bg))
@@ -83,10 +92,10 @@ struct LookSection: View {
                 colorPicker("Accent", c.accent) { $0.accent = $1 }
             }
             Row(label: "Glass") {
-                Slider(value: Binding(get: { p.glass }, set: { v in model.updatePrefs { $0.glass = v } }), in: 0...0.25).frame(width: 160)
+                Slider(value: Binding(get: { p.glass }, set: { v in model.updateLook { $0.glass = v } }), in: 0...0.25).frame(width: 160)
             }
             Row(label: "Corners") {
-                Slider(value: Binding(get: { p.corner }, set: { v in model.updatePrefs { $0.corner = v } }), in: 4...32).frame(width: 160)
+                Slider(value: Binding(get: { p.corner }, set: { v in model.updateLook { $0.corner = v } }), in: 4...32).frame(width: 160)
             }
         }
     }
@@ -95,7 +104,7 @@ struct LookSection: View {
     func colorPicker(_ label: String, _ hex: String, _ set: @escaping (inout ThemeColors, String) -> Void) -> some View {
         VStack(spacing: 4) {
             ColorPicker("", selection: Binding(get: { Color(hex: hex) }, set: { color in
-                model.updatePrefs { p in
+                model.updateLook { p in
                     var c = Themes.colors(p)
                     set(&c, color.hex)
                     p.custom = c; p.themeId = "custom"

@@ -7,7 +7,7 @@ use egui::{vec2, Align, Layout, Sense, ViewportBuilder, ViewportCommand, Viewpor
 
 pub fn show(ctx: &egui::Context, app: &mut App) {
     for (slot, id) in app.device.widgets.clone().into_iter().enumerate() {
-        let (title, size) = match id.as_str() { "today" => ("Today", [300.0, 230.0]), "water" => ("Water", [200.0, 200.0]), "habits" => ("Habits", [300.0, 230.0]), _ => ("Up next", [300.0, 230.0]) };
+        let (title, size) = match id.as_str() { "today" => ("Today", [300.0, 230.0]), "water" => ("Water", [200.0, 200.0]), "habits" => ("Habits", [300.0, 230.0]), "habitgraph" => ("Habit graph", [360.0, 200.0]), _ => ("Up next", [300.0, 230.0]) };
         let builder = ViewportBuilder::default().with_title(format!("Daylit · {title}")).with_inner_size(size).with_always_on_top()
             .with_decorations(false).with_resizable(false).with_taskbar(false)
             .with_position([40.0 + slot as f32 * 320.0, 60.0]); // initial spot; the user drags it from there
@@ -22,7 +22,7 @@ pub fn show(ctx: &egui::Context, app: &mut App) {
                     ui.label(caps(title, 10.0, Theme::alpha(t.text, 0.6)));
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| if ui.add(egui::Button::new(body("×", 14.0, t.muted())).frame(false)).on_hover_text("Close widget").clicked() { close = true; });
                 });
-                match id.as_str() { "today" => today(ui, app), "water" => water(ui, app), "habits" => habits(ui, app), _ => upnext(ui, app) }
+                match id.as_str() { "today" => today(ui, app), "water" => water(ui, app), "habits" => habits(ui, app), "habitgraph" => habit_graph(ui, app), _ => upnext(ui, app) }
             });
             if ui.ctx().input(|i| i.viewport().close_requested()) { close = true; }
         });
@@ -83,6 +83,36 @@ fn habits(ui: &mut egui::Ui, app: &mut App) {
     }
     if let Some(id) = toggle { app.toggle_habit(&id, &k); }
 }
+
+/// GitHub-style graph: weeks as columns, Monday…Sunday down; the brighter a day, the more habits done.
+fn habit_graph(ui: &mut egui::Ui, app: &mut App) {
+    let t = app.theme;
+    let k = app.today();
+    let weeks = 18;
+    let first = dates::add(-7 * (weeks - 1), &dates::week_start(&k));
+    let checks: usize = app.data.live_habits().iter().map(|h| h.done_dates.iter().filter(|d| d.as_str() >= first.as_str() && d.as_str() <= k.as_str()).count()).sum();
+    ui.label(mono(format!("{checks} check-ins"), 10.0, t.muted()));
+    let gap = 3.0;
+    let side = ((ui.available_width() - gap * (weeks as f32 - 1.0)) / weeks as f32).min((ui.available_height() - 18.0 - gap * 6.0) / 7.0).max(4.0);
+    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), side * 7.0 + gap * 6.0), Sense::hover());
+    let p = ui.painter();
+    for w in 0..weeks {
+        for r in 0..7 {
+            let day = dates::add(w * 7 + r, &first);
+            if day.as_str() > k.as_str() { continue; }
+            let c = egui::Rect::from_min_size(rect.min + vec2(w as f32 * (side + gap), r as f32 * (side + gap)), vec2(side, side));
+            p.rect_filled(c, side * 0.25, shade(&t, app.data.habit_level(&day)));
+            if day == k { p.rect_stroke(c, side * 0.25, egui::Stroke::new(1.0, Theme::alpha(t.text, 0.7)), egui::StrokeKind::Inside); }
+        }
+    }
+    ui.horizontal(|ui| {
+        ui.label(mono("Less", 9.0, t.muted()));
+        for l in 0..5 { let (r, _) = ui.allocate_exact_size(vec2(9.0, 9.0), Sense::hover()); ui.painter().rect_filled(r, 2.0, shade(&t, l)); }
+        ui.label(mono("More", 9.0, t.muted()));
+    });
+}
+
+fn shade(t: &Theme, l: usize) -> egui::Color32 { if l == 0 { Theme::alpha(t.text, 0.09) } else { Theme::alpha(t.accent, [0.3, 0.5, 0.75, 1.0][l.min(4) - 1]) } }
 
 fn upnext(ui: &mut egui::Ui, app: &mut App) {
     let t = app.theme;

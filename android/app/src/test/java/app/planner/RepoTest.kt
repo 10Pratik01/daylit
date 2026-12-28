@@ -29,6 +29,18 @@ class RepoTest {
 
     private fun disk(env: String) = PlannerData.load(File(dir, "planner-$env.json").readText())
 
+    @Test fun deviceLookStaysOnThisDevice() {
+        Repo.updateLook { it.copy(themeId = "ocean") }
+        assertEquals("ocean", Repo.data.value.prefs.themeId)
+        Repo.setOwnLook(true)
+        Repo.updateLook { it.copy(themeId = "forest", corner = 10.0) }
+        assertEquals("ocean", Repo.data.value.prefs.themeId)
+        assertEquals("forest", Repo.data.value.lookPrefs(Repo.device.value).themeId)
+        assertEquals(10.0, Repo.device.value.look!!.corner, 0.0)
+        Repo.setOwnLook(false)
+        assertEquals("ocean", Repo.data.value.lookPrefs(Repo.device.value).themeId)
+    }
+
     @Test fun addEntryRoutesAndSaves() {
         assertEquals(4, Repo.data.value.habits.size)
         Repo.addEntry("dentist tue 4pm"); Repo.addEntry("buy flowers"); Repo.addEntry("walk", defaultDate = "2026-12-18", forceItem = true)

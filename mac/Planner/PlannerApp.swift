@@ -3,7 +3,13 @@ import SwiftUI
 @main
 struct PlannerApp: App {
     @State private var model = AppModel()
-    @State private var tab: Tab = .today
+    @State private var tab: Tab = {
+        #if DEBUG
+        // PLANNER_TAB=week opens a tab at launch (screenshots of a test profile)
+        if let v = ProcessInfo.processInfo.environment["PLANNER_TAB"], let t = Tab.allCases.first(where: { "\($0)" == v }) { return t }
+        #endif
+        return .today
+    }()
 
     var body: some Scene {
         WindowGroup("Daylit") {
@@ -38,13 +44,13 @@ struct PlannerApp: App {
 }
 
 enum Tab: String, CaseIterable {
-    case today, week, year, notes, me
+    case today, week, habits, year, notes, me
     func title(_ year: Int) -> String {
-        switch self { case .today: "Today"; case .week: "Week"; case .year: String(year); case .notes: "Notes"; case .me: "Me" }
+        switch self { case .today: "Today"; case .week: "Week"; case .habits: "Habits"; case .year: String(year); case .notes: "Notes"; case .me: "Me" }
     }
     var icon: String {
         switch self {
-        case .today: "sun.max"; case .week: "calendar"; case .year: "target"; case .notes: "doc.text"; case .me: "person"
+        case .today: "sun.max"; case .week: "calendar"; case .habits: "checkmark.square"; case .year: "target"; case .notes: "doc.text"; case .me: "person"
         }
     }
 }
@@ -62,6 +68,7 @@ struct RootView: View {
                 switch tab {
                 case .today: TodayView()
                 case .week: WeekView()
+                case .habits: HabitsView()
                 case .year: YearView()
                 case .notes: NotesView()
                 case .me: MeView()
@@ -154,8 +161,8 @@ struct ThemeMenu: View {
     var body: some View {
         Menu {
             ForEach(Themes.presets) { p in
-                Button { model.updatePrefs { $0.themeId = p.id } } label: {
-                    Label(p.name, systemImage: model.data.prefs.themeId == p.id ? "checkmark" : "circle.fill")
+                Button { model.updateLook { $0.themeId = p.id } } label: {
+                    Label(p.name, systemImage: model.lookPrefs.themeId == p.id ? "checkmark" : "circle.fill")
                 }
             }
         } label: {
