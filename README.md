@@ -59,6 +59,8 @@ cd mac && ./build.sh            # → mac/build/Planner.app   (./build.sh --test
 cd ios && xcodegen generate && open Daylit.xcodeproj
 #   Run on the simulator, or on your iPhone: Signing & Capabilities → Team → your Apple ID (a free account works;
 #   the app then needs re-installing every 7 days). Sharing it with others needs a paid developer account (TestFlight).
+#   Releases also carry Daylit-ios-unsigned.ipa: iPhones only install signed apps, so install it with AltStore or
+#   Sideloadly (they sign it with your Apple ID) — or build it yourself as above.
 
 # Android (JDK 21, Android SDK)
 cd android && ./gradlew testDebugUnitTest assembleRelease

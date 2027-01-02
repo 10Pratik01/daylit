@@ -19,6 +19,14 @@ if [ -d "$MAC" ]; then
 fi
 [ -f "$APK" ] && cp "$APK" "$DIST/Daylit-android.apk"
 [ -f "$EXE" ] && cp "$EXE" "$DIST/Daylit-windows.exe"
+# iPhone: an unsigned .ipa (build: cd ios && xcodegen generate && xcodebuild -project Daylit.xcodeproj -scheme Daylit
+#   -configuration Release -sdk iphoneos -derivedDataPath build/dd CODE_SIGNING_ALLOWED=NO build).
+# iPhones only install signed apps: sideload it with AltStore / Sideloadly (they sign it with your Apple ID), or build from Xcode.
+IOS="$ROOT/ios/build/dd/Build/Products/Release-iphoneos/Daylit.app"
+if [ -d "$IOS" ]; then
+  T=$(mktemp -d); mkdir "$T/Payload"; ditto "$IOS" "$T/Payload/Daylit.app"
+  rm -f "$DIST/Daylit-ios-unsigned.ipa"; (cd "$T" && zip -qry "$DIST/Daylit-ios-unsigned.ipa" Payload); rm -rf "$T"
+fi
 manifest() {
   node -e '
 const fs = require("fs"), path = require("path"), [dir, out, base] = process.argv.slice(1);
@@ -36,6 +44,6 @@ manifest "$DIST"
 SITE="$ROOT/../website/public/downloads"
 if [ -d "$ROOT/../website/public" ]; then
   mkdir -p "$SITE"
-  if [ -n "${RELEASE_BASE:-}" ]; then rm -f "$SITE"/Daylit-* "$SITE"/Planner-*; else cp "$DIST"/Daylit-* "$SITE"/; fi
+  if [ -n "${RELEASE_BASE:-}" ]; then rm -f "$SITE"/Daylit-* "$SITE"/Planner-*; else cp "$DIST"/Daylit-mac.zip "$DIST"/Daylit-android.apk "$DIST"/Daylit-windows.exe "$SITE"/ 2>/dev/null || true; fi
   manifest "$SITE"
 fi
