@@ -1,6 +1,9 @@
 import Foundation
 import Security
 import WidgetKit
+#if os(iOS)
+import UIKit
+#endif
 
 /// Syncs the active environment with the web hub (SPEC "Sync API"). Token lives in the Keychain.
 /// The hosted backend. Set PlannerHubURL in project.yml; PLANNER_HUB_URL overrides it for development.
@@ -71,7 +74,7 @@ final class SyncService {
         let body: [String: Any]
         do {
             let doc = try JSONSerialization.jsonObject(with: model.data.encoded())
-            body = ["env": env, "deviceId": dev.deviceId, "platform": "mac", "data": doc]
+            body = ["env": env, "deviceId": dev.deviceId, "platform": Self.platform, "data": doc]
         } catch { running = false; model.syncStatus = "Could not encode data"; return }
 
         var req = URLRequest(url: base.appendingPathComponent("api/v1/sync"))
@@ -150,11 +153,21 @@ extension SyncService {
         return json
     }
 
+    #if os(iOS)
+    static let platform = "ios"
+    #else
+    static let platform = "mac"
+    #endif
+
     /// Username + password → a device token for this Mac. Turns sync on.
     func signIn(username: String, password: String) async throws {
         let base = try Self.validBase(Hub.url)
+        #if os(iOS)
+        let host = UIDevice.current.name
+        #else
         let host = Host.current().localizedName ?? "Mac"
-        let r = try await call(base, "api/v1/login", body: ["username": username.trimmingCharacters(in: .whitespaces), "password": password, "platform": "mac", "deviceName": host])
+        #endif
+        let r = try await call(base, "api/v1/login", body: ["username": username.trimmingCharacters(in: .whitespaces), "password": password, "platform": Self.platform, "deviceName": host])
         guard let t = r["token"] as? String, !t.isEmpty else { throw HubError(message: "Unexpected server reply") }
         storeToken(t)
         model.updateDevice { d in

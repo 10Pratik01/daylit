@@ -11,6 +11,8 @@ pub struct Parsed {
     pub kind: Kind, pub title: String, pub date: Option<String>, pub time: Option<i32>, pub duration: Option<i32>, pub repeat_days: Vec<u32>,
     /// "3 days" / "for 2 weeks": last day (a repeat stops after it)
     pub end_date: Option<String>,
+    /// "alarm" / "alarm 10 min before": minutes before the start
+    pub alarm: Option<i32>,
 }
 
 fn weekday_of(s: &str) -> Option<u32> {
@@ -157,6 +159,8 @@ pub fn parse(input: &str, r: &str, default_date: Option<&str>) -> Option<Parsed>
     let mut repeat: Vec<u32> = vec![];
     let mut tonight = false;
     let mut span: i64 = 0;
+    let mut alarm: Option<i32> = None;
+    let is_tmrw = |x: Option<String>| matches!(x.as_deref(), Some("tomorrow" | "tmrw" | "tmr"));
 
     fn take(used: &mut [bool], low: &[String], from: usize, to: usize) {
         for u in used.iter_mut().take(to + 1).skip(from) { *u = true; }
@@ -167,6 +171,22 @@ pub fn parse(input: &str, r: &str, default_date: Option<&str>) -> Option<Parsed>
     let mut i = 0;
     while i < n {
         let Some(t) = tok(&used, i) else { i += 1; continue };
+        // alarm / reminder, optionally "alarm 10 min before", "remind me 15 min before"
+        if t == "alarm" || t == "reminder" || (t == "remind" && tok(&used, i + 1).as_deref() == Some("me")) {
+            let mut j = i + if t == "remind" { 2 } else { 1 };
+            let mut before = 0;
+            if let Some((m, len)) = duration_at(j, &low, &used) { if tok(&used, j + len).as_deref() == Some("before") { before = m; j += len + 1; } }
+            alarm = Some(before); take(&mut used, &low, i, j - 1);
+            if i > 0 && !used[i - 1] && matches!(low[i - 1].as_str(), "with" | "set") { used[i - 1] = true; }
+            i = j; continue;
+        }
+        // "the day after tomorrow", "day after tomorrow", "next to next day" → in 2 days; "next day" → tomorrow
+        let at = |k: usize| tok(&used, k);
+        if t == "the" && at(i + 1).as_deref() == Some("day") && at(i + 2).as_deref() == Some("after") && is_tmrw(at(i + 3)) { date = Some(dates::add(2, r)); take(&mut used, &low, i, i + 3); i += 4; continue; }
+        if t == "day" && at(i + 1).as_deref() == Some("after") && is_tmrw(at(i + 2)) { date = Some(dates::add(2, r)); take(&mut used, &low, i, i + 2); i += 3; continue; }
+        if t == "next" && at(i + 1).as_deref() == Some("to") && at(i + 2).as_deref() == Some("next") && at(i + 3).as_deref() == Some("day") { date = Some(dates::add(2, r)); take(&mut used, &low, i, i + 3); i += 4; continue; }
+        if t == "overmorrow" { date = Some(dates::add(2, r)); take(&mut used, &low, i, i); i += 1; continue; }
+        if t == "next" && at(i + 1).as_deref() == Some("day") { date = Some(dates::add(1, r)); take(&mut used, &low, i, i + 1); i += 2; continue; }
         if t == "for" || t == "next" {
             if let Some((d, len)) = span_at(i + 1, &low, &used, true) { span = d; take(&mut used, &low, i, i + len); i += len + 1; continue; }
         }
@@ -199,7 +219,7 @@ pub fn parse(input: &str, r: &str, default_date: Option<&str>) -> Option<Parsed>
         match t.as_str() {
             "today" => { date = Some(r.into()); take(&mut used, &low, i, i); i += 1; continue; }
             "tonight" => { date = Some(r.into()); tonight = true; take(&mut used, &low, i, i); i += 1; continue; }
-            "tomorrow" | "tmrw" => { date = Some(dates::add(1, r)); take(&mut used, &low, i, i); i += 1; continue; }
+            "tomorrow" | "tmrw" | "tmr" => { date = Some(dates::add(1, r)); take(&mut used, &low, i, i); i += 1; continue; }
             _ => {}
         }
         if t == "next" {
@@ -214,12 +234,13 @@ pub fn parse(input: &str, r: &str, default_date: Option<&str>) -> Option<Parsed>
     }
 
     if tonight && time.is_none() { time = Some(19 * 60); }
-    if date.is_none() && time.is_none() && repeat.is_empty() && span == 0 {
-        return Some(Parsed { kind: Kind::List, title: capitalized(&input.split_whitespace().collect::<Vec<_>>().join(" ")), date: None, time: None, duration: None, repeat_days: vec![], end_date: None });
+    if date.is_none() && time.is_none() && repeat.is_empty() && span == 0 && alarm.is_none() {
+        return Some(Parsed { kind: Kind::List, title: capitalized(&input.split_whitespace().collect::<Vec<_>>().join(" ")), date: None, time: None, duration: None, repeat_days: vec![], end_date: None, alarm: None });
     }
     let title = capitalized(&raw.iter().enumerate().filter(|(i, _)| !used[*i]).map(|(_, s)| *s).collect::<Vec<_>>().join(" "));
     Some(Parsed {
         kind: Kind::Item, title: if title.is_empty() { "Untitled".into() } else { title },
+        alarm,
         end_date: (span > 1).then(|| dates::add(span - 1, date.as_deref().unwrap_or(default_date.unwrap_or(r)))),
         date: Some(date.unwrap_or_else(|| default_date.unwrap_or(r).to_string())), time, duration, repeat_days: repeat,
     })
@@ -247,6 +268,7 @@ mod tests {
             assert_eq!(e["date"].as_str().map(String::from), p.date, "{input}");
             assert_eq!(e["time"].as_i64().map(|x| x as i32), p.time, "{input}");
             assert_eq!(e["duration"].as_i64().map(|x| x as i32), p.duration, "{input}");
+            assert_eq!(e.get("alarm").and_then(|x| x.as_i64()).map(|x| x as i32), p.alarm, "{input}");
             assert_eq!(e.get("endDate").and_then(|x| x.as_str()).map(String::from), p.end_date, "{input}");
             assert_eq!(e["repeatDays"].as_array().unwrap().iter().map(|x| x.as_u64().unwrap() as u32).collect::<Vec<_>>(), p.repeat_days, "{input}");
         }

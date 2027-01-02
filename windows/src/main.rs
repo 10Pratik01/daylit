@@ -3,6 +3,7 @@
 mod app;
 mod dates;
 mod history;
+mod alarm;
 mod logic;
 mod model;
 mod parser;
@@ -31,7 +32,7 @@ impl eframe::App for PlannerApp {
         let key = (t.bg, t.surface, t.text, t.accent);
         if self.applied != Some(key) { theme::apply_visuals(&ctx, &t); self.applied = Some(key); }
         // Keyboard: Ctrl+1..5 switch tabs.
-        ctx.input(|i| for (n, tab) in [(egui::Key::Num1, Tab::Today), (egui::Key::Num2, Tab::Week), (egui::Key::Num3, Tab::Year), (egui::Key::Num4, Tab::Notes), (egui::Key::Num5, Tab::Me)] {
+        ctx.input(|i| for (n, tab) in [(egui::Key::Num1, Tab::Today), (egui::Key::Num2, Tab::Week), (egui::Key::Num3, Tab::Habits), (egui::Key::Num4, Tab::Year), (egui::Key::Num5, Tab::Notes), (egui::Key::Num6, Tab::Me)] {
             if i.modifiers.command && i.key_pressed(n) { app.tab = tab; }
         });
 
@@ -53,10 +54,13 @@ impl eframe::App for PlannerApp {
         });
         screens::editors(&ctx, app);
         widgets::show(&ctx, app);
+        let next_alarm = app.check_alarms();
+        alarm::show(&ctx, app);
         // Clock, timers and background sync need periodic frames even when idle.
         // A pending save needs a frame soon after the 350 ms debounce, even if the mouse stops.
-        let wait_ms = if app.is_dirty() { 400 } else { 20_000 };   // network threads wake the UI themselves
-        ctx.request_repaint_after(std::time::Duration::from_millis(wait_ms));
+        let wait_ms = if app.is_dirty() { 400 } else if !app.ringing.is_empty() { 1_000 } else { 20_000 };   // network threads wake the UI themselves
+        let wait = std::time::Duration::from_millis(wait_ms);
+        ctx.request_repaint_after(next_alarm.map_or(wait, |n| n.min(wait)));
     }
 
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) { self.app.save_now(); }

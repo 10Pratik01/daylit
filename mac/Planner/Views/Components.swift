@@ -300,3 +300,10 @@ struct FloatingLayout: Layout {
         }
     }
 }
+
+/// Space at the screen's sides: roomy on the Mac, tighter on a phone.
+#if os(iOS)
+let sidePadding: CGFloat = 12
+#else
+let sidePadding: CGFloat = 22
+#endif

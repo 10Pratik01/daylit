@@ -444,6 +444,7 @@ fun EventBlock(item: PlanItem, day: String, modifier: Modifier, compact: Boolean
         Column(Modifier.padding(horizontal = 6.dp, vertical = if (compact) 3.dp else 5.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (collision) Icon(Icons.Default.Warning, null, tint = CollisionRed, modifier = Modifier.size(11.dp).padding(end = 2.dp))
+                if (item.alarm != null) Text("⏰", style = label(9.sp, th.accent), modifier = Modifier.padding(end = 2.dp).semantics { contentDescription = "Alarm" })
                 Text(item.title, maxLines = if (compact) 1 else 2,
                     style = body(12.sp, if (done) th.muted else th.text, FontWeight.SemiBold).copy(textDecoration = if (done) TextDecoration.LineThrough else null))
             }

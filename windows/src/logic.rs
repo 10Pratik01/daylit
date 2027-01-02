@@ -55,9 +55,28 @@ impl PlannerData {
         v.sort_by(|a, b| a.1.order.unwrap_or(a.0 as f64).total_cmp(&b.1.order.unwrap_or(b.0 as f64)).then(a.0.cmp(&b.0)));
         v.into_iter().map(|(_, h)| h).collect()
     }
+    /// Alarms due after `now` within `days` days: each item occurrence with an alarm, not done, ringing at its start minus
+    /// `alarm` minutes (items without a time ring at 9:00). Sorted by when they ring.
+    pub fn upcoming_alarms(&self, now: chrono::NaiveDateTime, days: i64) -> Vec<(PlanItem, String, chrono::NaiveDateTime)> {
+        let today = now.date();
+        let mut out = vec![];
+        for n in -1..=days {   // -1: an alarm set well before a start just after midnight rings the evening before
+            let day = today + chrono::Duration::days(n);
+            let k = day.format("%Y-%m-%d").to_string();
+            for it in self.items_on(&k) {
+                let Some(before) = it.alarm else { continue };
+                if it.is_done(&k) { continue; }
+                let at = day.and_hms_opt(0, 0, 0).unwrap() + chrono::Duration::minutes((it.time.unwrap_or(9 * 60) - before) as i64);
+                if at > now { out.push((it, k.clone(), at)); }
+            }
+        }
+        out.sort_by_key(|a| a.2);
+        out
+    }
+
     /// Habit graph shade for a day, GitHub style: 0 = nothing done … 4 = every habit due that day done.
     pub fn habit_level(&self, k: &str) -> usize {
-        let hs = self.live_habits();
+        let hs: Vec<&Habit> = self.habits.iter().filter(|h| !h.deleted).collect();   // no sort needed (called per graph square)
         let done = hs.iter().filter(|h| h.done_on(k)).count();
         if done == 0 { return 0; }
         let due = done.max(hs.iter().filter(|h| h.is_due(k)).count());
@@ -327,5 +346,17 @@ mod tests {
         d.habits = vec![Habit { name: "Run".into(), done_dates: vec!["2025-03-01".into(), "2025-03-02".into(), "2026-01-01".into()], ..Default::default() }];
         let s = d.year_stats(2025, "2026-12-28");
         assert_eq!((s.water, s.pages, s.habit_checks, s.avg_sleep), (12, 20, 2, Some(7.5)));
+    }
+
+    #[test]
+    fn alarms_ring_before_the_start_and_skip_done_days() {
+        let mut d = PlannerData::default();
+        let mk = |t: &str, time: Option<i32>, alarm: Option<i32>| PlanItem { title: t.into(), date: Some("2026-12-15".into()), time, alarm, ..Default::default() };
+        d.items = vec![mk("Dentist", Some(16 * 60), Some(10)), mk("Pills", None, Some(0)), mk("No alarm", Some(600), None)];
+        let now = chrono::NaiveDate::from_ymd_opt(2026, 12, 15).unwrap().and_hms_opt(8, 0, 0).unwrap();
+        let a = d.upcoming_alarms(now, 1);
+        assert_eq!(a.iter().map(|x| (x.0.title.as_str(), x.2.format("%H:%M").to_string())).collect::<Vec<_>>(), vec![("Pills", "09:00".into()), ("Dentist", "15:50".into())]);
+        d.items[0].done_dates = vec!["2026-12-15".into()];
+        assert_eq!(d.upcoming_alarms(now, 1).len(), 1, "done that day: no alarm");
     }
 }

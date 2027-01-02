@@ -1,9 +1,19 @@
 import SwiftUI
+#if os(macOS)
 import AppKit
+#else
+import UIKit
+#endif
 
 struct YearView: View {
     @Environment(AppModel.self) private var model
     @State private var viewYear: Int? = nil
+    #if os(iOS)
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    private var phone: Bool { sizeClass == .compact }
+    #else
+    private let phone = false
+    #endif
 
     var body: some View {
         let y = viewYear ?? model.data.planYear
@@ -11,7 +21,8 @@ struct YearView: View {
             VStack(spacing: 14) {
                 YearNav(year: $viewYear)
                 if y <= (Int(model.today.prefix(4)) ?? y) { YearNumbersCard(year: y) }
-                HStack(alignment: .top, spacing: 14) {
+                let row = phone ? AnyLayout(VStackLayout(spacing: 14)) : AnyLayout(HStackLayout(alignment: .top, spacing: 14))
+                row {
                     VStack(spacing: 14) {
                         WordCard(year: y)
                         RateCard(year: y)
@@ -24,7 +35,7 @@ struct YearView: View {
                 }
                 YearGridCard(forYear: y)
             }
-            .padding(.horizontal, 22).padding(.bottom, 28)
+            .padding(.horizontal, phone ? 10 : 22).padding(.bottom, 28)
         }
         .scrollIndicators(.never)
     }
@@ -49,8 +60,12 @@ struct WordCard: View {
             Divider().overlay(t.stroke)
             HStack(spacing: 12) {
                 AccentButton(title: copied ? "Copied — paste it into Claude" : "Plan \(String(year)) with Claude", icon: copied ? "checkmark" : "doc.on.doc") {
+                    #if os(macOS)
                     NSPasteboard.general.clearContents()
                     NSPasteboard.general.setString(prompt(plan), forType: .string)
+                    #else
+                    UIPasteboard.general.string = prompt(plan)
+                    #endif
                     withAnimation { copied = true }
                     DispatchQueue.main.asyncAfter(deadline: .now() + 3) { withAnimation { copied = false } }
                 }

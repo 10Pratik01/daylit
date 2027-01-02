@@ -69,8 +69,11 @@ final class AppModel {
             try? await Task.sleep(for: .milliseconds(1500))
             guard !Task.isCancelled, self != nil else { return }
             WidgetCenter.shared.reloadAllTimelines()
+            if let self { self.onSettled?(self) }
         }
     }
+    /// Runs after a burst of edits settles (the app schedules alarms here; unit tests leave it unset).
+    var onSettled: ((AppModel) -> Void)?
 
     /// One save fires several folder events (temp file, rename, backup); reload once after they settle.
     private func scheduleReload() {
@@ -240,6 +243,7 @@ final class AppModel {
         case .item:
             var it = PlanItem(title: p.title, date: p.date, time: p.time, duration: p.duration, repeatDays: p.repeatDays, createdAt: nowMs())
             it.endDate = p.endDate
+            it.alarm = p.alarm
             add(\.items, it)
         case .list:
             add(\.list, ListItem(title: p.title))

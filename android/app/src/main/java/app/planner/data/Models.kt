@@ -74,6 +74,7 @@ interface Record {
     val endDate: String? = null,
     /** When it was added (ms), for Today's Day record. */
     val createdAt: Long? = null,
+    val alarm: Int? = null,        // minutes before the start to ring (v1.3); null = no alarm. No time → rings at 9:00
 ) : Record
 
 @Serializable data class ListItem(

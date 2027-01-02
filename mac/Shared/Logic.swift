@@ -47,9 +47,28 @@ extension PlannerData {
             .sorted { ($0.element.order ?? Double($0.offset), $0.offset) < ($1.element.order ?? Double($1.offset), $1.offset) }
             .map(\.element)
     }
+    /// Alarms due after `now` within `days` days: each item occurrence with an alarm, not done, ringing at its start
+    /// minus `alarm` minutes (items without a time ring at 9:00). Sorted by when they ring.
+    func upcomingAlarms(after now: Date, days: Int = 14) -> [(item: PlanItem, day: String, at: Date)] {
+        let today = DateKey.key(now)
+        var out: [(item: PlanItem, day: String, at: Date)] = []
+        for n in -1...days {   // -1: an alarm set well before a start just after midnight rings the evening before
+            let day = DateKey.add(n, to: today)
+            guard let start = DateKey.date(day) else { continue }
+            for it in items(on: day) where it.alarm != nil && !it.isDone(on: day) {
+                let minute = (it.time ?? 9 * 60) - (it.alarm ?? 0)
+                // wall-clock time on that day (right across daylight-saving changes); before midnight → the evening before
+                let at = (0..<1440).contains(minute) ? DateKey.cal.date(bySettingHour: minute / 60, minute: minute % 60, second: 0, of: start) ?? start
+                                                     : start.addingTimeInterval(TimeInterval(minute * 60))
+                if at > now { out.append((it, day, at)) }
+            }
+        }
+        return out.sorted { $0.at < $1.at }
+    }
+
     /// Habit graph shade for a day, GitHub style: 0 = nothing done … 4 = every habit due that day done.
     func habitLevel(on k: String) -> Int {
-        let hs = liveHabits
+        let hs = habits.filter { !$0.deleted }   // order doesn't matter here: skip liveHabits' sort (called per graph square)
         let done = hs.filter { $0.doneDates.contains(k) }.count
         guard done > 0 else { return 0 }
         let due = max(done, hs.filter { $0.isDue(on: k) }.count)

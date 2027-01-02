@@ -1,12 +1,18 @@
 import SwiftUI
+#if os(macOS)
 import AppKit
+#endif
+import UniformTypeIdentifiers
+#if os(iOS)
+import UIKit
+#endif
 import UniformTypeIdentifiers
 
 struct MeView: View {
     var body: some View {
         GeometryReader { geo in
             ScrollView {
-                Masonry(columns: geo.size.width > 1100 ? 3 : 2) {
+                Masonry(columns: geo.size.width > 1100 ? 3 : geo.size.width > 600 ? 2 : 1) {
                     ProfileSection()
                     LookSection()
                     EnvironmentSection()
@@ -15,9 +21,11 @@ struct MeView: View {
                     GoalsPrefsSection()
                     TrackersSection()
                     BackupSection()
-                    WidgetsHelpSection()
+                    #if os(macOS)
+                    WidgetsHelpSection()   // iPhone widgets need an App Group (a paid developer team)
+                    #endif
                 }
-                .padding(.horizontal, 22).padding(.bottom, 28)
+                .padding(.horizontal, sidePadding).padding(.bottom, 28)
             }
             .scrollIndicators(.never)
         }
@@ -58,8 +66,8 @@ struct LookSection: View {
         Card(title: "Look", icon: "paintpalette.fill", trailing: { Text("8 looks + custom") }) {
             Toggle(isOn: Binding(get: { model.device.look != nil }, set: { model.setOwnLook($0) })) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Use a different look on this Mac").font(Fonts.body(13, .semibold))
-                    Text(model.device.look != nil ? "Changes here stay on this Mac. Your other devices keep their own look."
+                    Text("Use a different look on this \(deviceWord)").font(Fonts.body(13, .semibold))
+                    Text(model.device.look != nil ? "Changes here stay on this \(deviceWord). Your other devices keep their own look."
                                                   : "Off: every signed-in device shares the same look.")
                         .font(Fonts.body(11)).foregroundStyle(t.muted)
                 }
@@ -218,8 +226,8 @@ struct EnvironmentSection: View {
             }
             .pickerStyle(.segmented).labelsHidden()
             Text(dev.mode == .separate
-                 ? "This Mac has its own planner (“mac”). The website can show it on its own."
-                 : "This Mac shares one planner with your phone, PC and the website (“combined”), stored in your account's database.")
+                 ? "This \(deviceWord) has its own planner (“\(model.device.env)”). The website can show it on its own."
+                 : "This \(deviceWord) shares one planner with your other devices and the website (“combined”), stored in your account's database.")
                 .font(Fonts.body(11)).foregroundStyle(t.muted)
             Divider().overlay(t.stroke)
             if signedIn {
@@ -245,7 +253,7 @@ struct EnvironmentSection: View {
                         }
                     }
                 }
-                Text("Works offline: changes are kept on this Mac and sent when you're back online.").font(Fonts.body(10)).foregroundStyle(t.muted)
+                Text("Works offline: changes are kept on this \(deviceWord) and sent when you're back online.").font(Fonts.body(10)).foregroundStyle(t.muted)
             } else {
                 Text("Sign in to sync. Create your account on the website first.").font(Fonts.body(11)).foregroundStyle(t.muted)
                 TextField("Username", text: $username).textFieldStyle(.roundedBorder).textContentType(.username)
@@ -255,7 +263,7 @@ struct EnvironmentSection: View {
                     AccentButton(title: busy ? "Signing in…" : "Sign in", icon: "person.crop.circle.badge.checkmark", action: signIn)
                         .disabled(busy || username.isEmpty || password.isEmpty)
                     Spacer()
-                    Text("Off: everything stays on this Mac.").font(Fonts.body(10)).foregroundStyle(t.muted)
+                    Text("Off: everything stays on this \(deviceWord).").font(Fonts.body(10)).foregroundStyle(t.muted)
                 }
             }
             if !error.isEmpty { Text(error).font(Fonts.body(11)).foregroundStyle(.red) }
@@ -279,10 +287,12 @@ struct BackupSection: View {
     @State private var pending: PlannerData?
     @State private var message = ""
     @State private var confirmReset = false
+    @State private var exporting = false
+    @State private var importing = false
 
     var body: some View {
         Card(title: "Backup", icon: "externaldrive.fill") {
-            Text("Everything is saved on this Mac. Save a backup file whenever you like.").font(Fonts.body(11)).foregroundStyle(t.muted)
+            Text("Everything is saved on this device. Save a backup file whenever you like.").font(Fonts.body(11)).foregroundStyle(t.muted)
             HStack(spacing: 8) {
                 AccentButton(title: "Save backup", icon: "square.and.arrow.down") { export() }
                 AccentButton(title: "Restore…", icon: "square.and.arrow.up", filled: false) { pick() }
@@ -291,6 +301,17 @@ struct BackupSection: View {
             Button("Erase everything in this environment…") { confirmReset = true }
                 .buttonStyle(.plain).font(Fonts.body(11)).foregroundStyle(.red.opacity(0.8))
         }
+        #if os(iOS)
+        .fileExporter(isPresented: $exporting, document: BackupFile(data: (try? model.data.encoded(pretty: true)) ?? Data()),
+                      contentType: .json, defaultFilename: "planner-backup-\(model.today).json") { r in
+            if case .success(let url) = r { message = "Saved \(url.lastPathComponent)." }
+        }
+        .fileImporter(isPresented: $importing, allowedContentTypes: [.json]) { r in
+            guard case .success(let url) = r else { return }
+            let open = url.startAccessingSecurityScopedResource(); defer { if open { url.stopAccessingSecurityScopedResource() } }
+            do { pending = try PlannerData.load(from: Data(contentsOf: url)) } catch { message = "That file isn't a planner backup." }
+        }
+        #endif
         .confirmationDialog("Restore this backup?", isPresented: Binding(get: { pending != nil }, set: { if !$0 { pending = nil } })) {
             Button("Merge with what's here") {
                 if let p = pending { model.mutate { $0 = Merge.data($0, p) }; message = "Backup merged." }
@@ -304,6 +325,7 @@ struct BackupSection: View {
         } message: { Text("This can't be undone unless you saved a backup.") }
     }
 
+    #if os(macOS)
     func export() {
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.json]
@@ -320,6 +342,10 @@ struct BackupSection: View {
         do { pending = try PlannerData.load(from: Data(contentsOf: url)) }
         catch { message = "That file isn't a planner backup." }
     }
+    #else
+    func export() { exporting = true }
+    func pick() { importing = true }
+    #endif
 }
 
 struct WidgetsHelpSection: View {
@@ -331,3 +357,21 @@ struct WidgetsHelpSection: View {
         }
     }
 }
+
+#if os(iOS)
+/// A backup as a document for the iPhone's Save to Files sheet.
+struct BackupFile: FileDocument {
+    static var readableContentTypes: [UTType] { [.json] }
+    var data: Data
+    init(data: Data) { self.data = data }
+    init(configuration: ReadConfiguration) throws { data = configuration.file.regularFileContents ?? Data() }
+    func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper { FileWrapper(regularFileWithContents: data) }
+}
+#endif
+
+/// What to call this device in sentences ("this Mac", "this iPhone").
+#if os(iOS)
+let deviceWord = UIDevice.current.userInterfaceIdiom == .pad ? "iPad" : "iPhone"
+#else
+let deviceWord = "Mac"
+#endif

@@ -169,6 +169,7 @@ struct ItemEditor: View {
             Toggle(item.repeatDays.isEmpty ? "Lasts more than one day" : "Stops repeating", isOn: $multiDay)
             if multiDay { DatePicker("Until", selection: $until, in: date..., displayedComponents: .date) }
             WeekdayPicker(days: $item.repeatDays, label: "Repeats on")
+            AlarmPicker(alarm: $item.alarm, hasTime: hasTime)
         }
         .onAppear {
             date = item.date.flatMap(DateKey.date) ?? Date()
@@ -188,5 +189,20 @@ struct ItemEditor: View {
         if it.title.trimmingCharacters(in: .whitespaces).isEmpty { it.title = "Untitled" }
         model.update(\.items, it.id) { $0 = it }
         dismiss()
+    }
+}
+
+/// Alarm choice for a plan item: off, at the start, or some minutes before (no time → rings at 9:00).
+struct AlarmPicker: View {
+    @Binding var alarm: Int?
+    var hasTime: Bool
+    static let choices: [(String, Int?)] = [("Off", nil), ("At the start", 0), ("5 min before", 5), ("10 min before", 10),
+                                            ("15 min before", 15), ("30 min before", 30), ("1 hour before", 60), ("1 day before", 1440)]
+    var body: some View {
+        Picker(selection: $alarm) {
+            ForEach(Self.choices, id: \.0) { c in Text(c.0).tag(c.1) }
+        } label: {
+            Label(hasTime || alarm == nil ? "Alarm" : "Alarm (rings at 9am)", systemImage: alarm == nil ? "bell.slash" : "bell.fill")
+        }
     }
 }

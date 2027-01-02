@@ -205,7 +205,7 @@ object Repo {
         var p = NLParser.parse(text, ref ?: today, defaultDate) ?: return null
         if (forceItem && p.kind == Parsed.Kind.LIST) p = p.copy(kind = Parsed.Kind.ITEM, date = defaultDate ?: today)
         when (p.kind) {
-            Parsed.Kind.ITEM -> mutate { it.copy(items = it.items + PlanItem(title = p.title, date = p.date, endDate = p.endDate, time = p.time, duration = p.duration, repeatDays = p.repeatDays, createdAt = nowMs())) }
+            Parsed.Kind.ITEM -> mutate { it.copy(items = it.items + PlanItem(title = p.title, date = p.date, endDate = p.endDate, alarm = p.alarm, time = p.time, duration = p.duration, repeatDays = p.repeatDays, createdAt = nowMs())) }
             Parsed.Kind.LIST -> mutate { it.copy(list = it.list + ListItem(title = p.title)) }
         }
         return p

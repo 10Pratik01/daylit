@@ -1,5 +1,7 @@
 import SwiftUI
+import UserNotifications
 
+#if os(macOS)
 @main
 struct PlannerApp: App {
     @State private var model = AppModel()
@@ -11,9 +13,17 @@ struct PlannerApp: App {
         return .today
     }()
 
+    private let alarmDelegate = AlarmDelegate()
+
     var body: some Scene {
         WindowGroup("Daylit") {
             RootView(tab: $tab)
+                .onAppear {
+                    alarmDelegate.model = model
+                    UNUserNotificationCenter.current().delegate = alarmDelegate
+                    model.onSettled = { Alarms.sync($0) }
+                    Alarms.sync(model)
+                }
                 .environment(model)
                 .environment(\.theme, model.theme)
                 .frame(minWidth: 980, minHeight: 680)
@@ -42,6 +52,8 @@ struct PlannerApp: App {
         }
     }
 }
+
+#endif
 
 enum Tab: String, CaseIterable {
     case today, week, habits, year, notes, me

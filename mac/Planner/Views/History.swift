@@ -63,6 +63,12 @@ struct HabitsView: View {
     @Environment(\.theme) private var t
     @State private var weekStart: String? = nil
     @State private var reorder = false
+    #if os(iOS)
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    private var phone: Bool { sizeClass == .compact }
+    #else
+    private let phone = false
+    #endif
 
     var body: some View {
         let real = model.today, start = weekStart ?? DateKey.weekStart(real)
@@ -75,11 +81,12 @@ struct HabitsView: View {
                     Text("\(label(days[0])) – \(label(days[6]))").font(Fonts.body(14, .semibold))
                     Button { let n = DateKey.add(7, to: start); weekStart = n >= DateKey.weekStart(real) ? nil : n } label: { Image(systemName: "chevron.right") }
                         .disabled(weekStart == nil)
-                    if weekStart != nil { Button("This week") { weekStart = nil }.buttonStyle(.borderedProminent).tint(t.accent) }
-                    Spacer()
+                    if weekStart != nil { Button(phone ? "Now" : "This week") { weekStart = nil }.buttonStyle(.borderedProminent).tint(t.accent) }
+                    Spacer(minLength: 0)
                     if hs.count > 1 {
                         Button { withAnimation(.snappy) { reorder.toggle() } } label: {
                             Label(reorder ? "Done" : "Reorder", systemImage: reorder ? "checkmark" : "arrow.up.arrow.down")
+                                .labelStyle(phone ? AnyLabelStyle(.iconOnly) : AnyLabelStyle(.titleAndIcon))
                         }
                         .tint(reorder ? t.accent : nil)
                         .help("Change the order of your habits")
@@ -89,17 +96,17 @@ struct HabitsView: View {
                 if hs.isEmpty {
                     Text("No habits yet. Add them on Today in the Habits card.").font(Fonts.body(12)).foregroundStyle(t.muted)
                 } else {
-                    Grid(horizontalSpacing: 8, verticalSpacing: 8) {
+                    Grid(horizontalSpacing: phone ? 4 : 8, verticalSpacing: phone ? 6 : 8) {
                         GridRow {
                             Text("")
                             ForEach(days, id: \.self) { k in
                                 VStack(spacing: 2) {
-                                    Text(DateKey.weekdayShort[DateKey.weekday(k) - 1]).font(Fonts.label(10))
-                                    Text(k.suffix(2).replacingOccurrences(of: "^0", with: "", options: .regularExpression)).font(Fonts.display(20))
+                                    Text(DateKey.weekdayShort[DateKey.weekday(k) - 1].prefix(phone ? 1 : 3)).font(Fonts.label(10))
+                                    Text(k.suffix(2).replacingOccurrences(of: "^0", with: "", options: .regularExpression)).font(Fonts.display(phone ? 16 : 20))
                                 }
                                 .foregroundStyle(k == real ? t.accent : t.muted)
                             }
-                            Text("")
+                            if !phone { Text("") }
                         }
                         ForEach(hs) { hb in
                             GridRow {
@@ -115,14 +122,14 @@ struct HabitsView: View {
                                         Text("\(i + 1)").font(Fonts.display(22)).foregroundStyle(t.accent).frame(width: 22)
                                     }
                                     VStack(alignment: .leading, spacing: 2) {
-                                        Text(hb.name).font(Fonts.body(13, .semibold))
+                                        Text(hb.name).font(Fonts.body(phone ? 12 : 13, .semibold)).lineLimit(2)
                                         Text("\(hb.streak(upTo: real))d streak").font(Fonts.body(10)).foregroundStyle(t.muted)
                                     }
                                 }
-                                .frame(minWidth: 160, alignment: .leading)
+                                .frame(minWidth: phone ? 0 : 160, maxWidth: phone ? 96 : nil, alignment: .leading)
                                 ForEach(days, id: \.self) { k in cell(hb, k, real: real) }
                                 let due = days.filter { hb.isDue(on: $0) && $0 <= real }.count
-                                Text("\(days.filter { hb.doneDates.contains($0) }.count)/\(due)").font(Fonts.label(10)).foregroundStyle(t.muted)
+                                if !phone { Text("\(days.filter { hb.doneDates.contains($0) }.count)/\(due)").font(Fonts.label(10)).foregroundStyle(t.muted) }
                             }
                         }
                     }
@@ -131,7 +138,7 @@ struct HabitsView: View {
                         .font(Fonts.body(11)).foregroundStyle(t.muted)
                 }
             }
-            .padding(.horizontal, 22).padding(.bottom, 28)
+            .padding(.horizontal, sidePadding).padding(.bottom, 28)
         }
         .scrollIndicators(.never)
     }
@@ -145,7 +152,7 @@ struct HabitsView: View {
                 .fill(on ? t.accent : t.faint)
                 .overlay { if on { Image(systemName: "checkmark").font(.system(size: 15, weight: .bold)).foregroundStyle(t.onAccent) } }
                 .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(k == real ? t.accent.opacity(0.7) : t.stroke, lineWidth: k == real ? 2 : 1))
-                .frame(minWidth: 38, maxWidth: .infinity, minHeight: 38, maxHeight: 38)
+                .frame(minWidth: phone ? 26 : 38, maxWidth: .infinity, minHeight: phone ? 30 : 38, maxHeight: phone ? 30 : 38)
                 .opacity(future ? 0.2 : (due || on ? 1 : 0.35))
         }
         .buttonStyle(.plain).disabled(future)
@@ -193,4 +200,11 @@ struct YearNumbersCard: View {
             }
         }
     }
+}
+
+/// Picks a label style at run time (icon only on a phone).
+struct AnyLabelStyle: LabelStyle {
+    private let make: (Configuration) -> AnyView
+    init<S: LabelStyle>(_ style: S) { make = { AnyView(style.makeBody(configuration: $0)) } }
+    func makeBody(configuration: Configuration) -> some View { make(configuration) }
 }

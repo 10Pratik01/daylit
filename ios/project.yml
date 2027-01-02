@@ -1,0 +1,54 @@
+# Daylit for iPhone and iPad. Shares the data model, parser, sync, alarms and most screens with the Mac app (../mac).
+# Build: xcodegen generate && open Daylit.xcodeproj  (to run on your own iPhone, pick your Apple ID team in Signing)
+name: Daylit
+options:
+  bundleIdPrefix: app.planner
+  deploymentTarget:
+    iOS: "17.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "1.3.0"
+    CURRENT_PROJECT_VERSION: "8"
+    CODE_SIGN_STYLE: Automatic
+    DEVELOPMENT_TEAM: ""           # set your team (a free Apple ID works) to install on a device
+targets:
+  Daylit:
+    type: application
+    platform: iOS
+    sources:
+      - Daylit
+      - path: ../mac/Shared
+        group: Shared
+      - path: ../mac/Planner/AppModel.swift
+        group: Shared
+      - path: ../mac/Planner/SyncService.swift
+        group: Shared
+      - path: ../mac/Planner/Alarms.swift
+        group: Shared
+      - path: ../mac/Planner/PlannerApp.swift
+        group: Shared
+      - path: ../mac/Planner/Views
+        group: Views
+    info:
+      path: Daylit/Info.plist
+      properties:
+        PlannerHubURL: https://daylit-website.vercel.app
+        CFBundleDisplayName: Daylit
+        CFBundleName: Daylit
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+        UISupportedInterfaceOrientations~ipad: [UIInterfaceOrientationPortrait, UIInterfaceOrientationPortraitUpsideDown, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+        ITSAppUsesNonExemptEncryption: false
+        CFBundleURLTypes: [{ CFBundleURLName: app.planner.ios, CFBundleURLSchemes: [planner] }]
+        NSAppTransportSecurity: { NSAllowsLocalNetworking: true }
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.planner.ios
+        PRODUCT_NAME: Daylit
+        TARGETED_DEVICE_FAMILY: "1,2"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES

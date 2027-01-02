@@ -67,9 +67,11 @@ pub struct PlanItem {
     #[serde(skip_serializing_if = "Option::is_none")] pub end_date: Option<String>,
     /// When it was added (ms), for Today's Day record.
     #[serde(skip_serializing_if = "Option::is_none")] pub created_at: Option<i64>,
+    /// minutes before the start to ring (v1.3); None = no alarm. No time → rings at 9:00
+    #[serde(skip_serializing_if = "Option::is_none")] pub alarm: Option<i32>,
 }
 impl Default for PlanItem {
-    fn default() -> Self { Self { id: new_id(), title: String::new(), date: None, time: None, duration: None, repeat_days: vec![], done_dates: vec![], updated_at: now_ms(), deleted: false, end_date: None, created_at: None } }
+    fn default() -> Self { Self { id: new_id(), title: String::new(), date: None, time: None, duration: None, repeat_days: vec![], done_dates: vec![], updated_at: now_ms(), deleted: false, end_date: None, created_at: None, alarm: None } }
 }
 record!(PlanItem);
 

@@ -78,8 +78,10 @@ fun ItemEditor(item: PlanItem, onDismiss: () -> Unit) {
     var until by remember { mutableStateOf(item.endDate) }
     var pickUntil by remember { mutableStateOf(false) }
     var pickTime by remember { mutableStateOf(false) }
+    var alarm by remember { mutableStateOf(item.alarm) }
+    var pickAlarm by remember { mutableStateOf(false) }
     EditorSheet("Plan item", onDismiss, onSave = {
-        Repo.updateItem(item.id) { it.copy(title = title.ifBlank { "Untitled" }, date = date, time = time, duration = duration.takeIf { d -> d > 0 }, repeatDays = repeat, endDate = until?.takeIf { u -> u > date }) }
+        Repo.updateItem(item.id) { it.copy(title = title.ifBlank { "Untitled" }, date = date, time = time, duration = duration.takeIf { d -> d > 0 }, repeatDays = repeat, endDate = until?.takeIf { u -> u > date }, alarm = alarm) }
         onDismiss()
     }, onDelete = { Repo.updateItem(item.id) { it.copy(deleted = true) }; onDismiss() }) {
         field(title, "Title", { title = it })
@@ -99,6 +101,13 @@ fun ItemEditor(item: PlanItem, onDismiss: () -> Unit) {
             if (until != null) TextButton({ until = null }) { Text("One day only", color = th.muted) }
         }
         WeekdayPicker(repeat, "Repeats on") { repeat = it }
+        Box {
+            AccentButton(alarmChoices.firstOrNull { it.second == alarm }?.first?.let { if (alarm == null) "Alarm: off" else "⏰ $it" + if (time == null) " (9am)" else "" } ?: "Alarm",
+                filled = alarm != null) { pickAlarm = true }
+            DropdownMenu(pickAlarm, { pickAlarm = false }) {
+                alarmChoices.forEach { (label, v) -> DropdownMenuItem({ Text(label) }, { alarm = v; pickAlarm = false }) }
+            }
+        }
     }
     if (pickUntil) {
         val state = rememberDatePickerState(initialSelectedDateMillis = LocalDate.parse(until ?: DateKey.add(1, date)).atStartOfDay().toInstant(ZoneOffset.UTC).toEpochMilli())
@@ -225,3 +234,7 @@ fun TrackerCard(tracker: Tracker) {
     if (editing) TrackerEditor(tracker, isNew = false) { editing = false }
 }
 
+
+/** Alarm choices for a plan item: off, at the start, or some minutes before (no time → rings at 9:00). */
+val alarmChoices: List<Pair<String, Int?>> = listOf("Off" to null, "At the start" to 0, "5 min before" to 5, "10 min before" to 10,
+    "15 min before" to 15, "30 min before" to 30, "1 hour before" to 60, "1 day before" to 1440)

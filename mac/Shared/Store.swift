@@ -16,7 +16,11 @@ struct DeviceSettings: Codable, Equatable {
     /// This device's own look (not synced). nil = use the shared look in prefs.
     var look: DeviceLook? = nil
 
+    #if os(iOS)
+    var env: String { mode == .combined ? "combined" : "ios" }
+    #else
     var env: String { mode == .combined ? "combined" : "mac" }
+    #endif
 }
 
 /// The look fields of Prefs, kept per device when "Use a different look on this device" is on.
@@ -39,8 +43,13 @@ enum Store {
     /// through a home-relative sandbox exception. No App Group needed, so unsigned/ad-hoc builds work without prompts.
     /// shortcut: temporary-exception entitlements are fine for direct distribution, not the Mac App Store (use an App Group there).
     static var folder: URL = {
+        #if os(iOS)
+        // iPhone: the app's own sandbox (widgets would need an App Group, which needs a paid developer team)
+        var url = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Planner", isDirectory: true)
+        #else
         let home = getpwuid(getuid()).flatMap { String(validatingCString: $0.pointee.pw_dir) } ?? NSHomeDirectory()
         var url = URL(fileURLWithPath: home).appendingPathComponent("Library/Application Support/Planner", isDirectory: true)
+        #endif
         // PLANNER_PROFILE=<name> keeps a separate set of files (UI testing without touching real data). Letters/digits only.
         if let p = ProcessInfo.processInfo.environment["PLANNER_PROFILE"], !p.isEmpty, p.allSatisfy({ $0.isLetter || $0.isNumber }) {
             url.appendPathComponent("profiles/\(p)", isDirectory: true)

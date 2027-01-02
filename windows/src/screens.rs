@@ -440,6 +440,13 @@ pub fn editors(ctx: &egui::Context, app: &mut App) {
                     ui.horizontal(|ui| { ui.label(if it.repeat_days.is_empty() { "Until (more than one day)" } else { "Stop repeating on" }); ui.add(egui::TextEdit::singleline(&mut until).hint_text("yyyy-mm-dd").desired_width(110.0)); });
                     it.end_date = dates::date(&until).is_some().then_some(until).filter(|u| it.date.as_deref().is_some_and(|s| u.as_str() > s));
                     weekday_picker(ui, &t, &mut it.repeat_days, "Repeats on");
+                    const ALARMS: [(&str, Option<i32>); 8] = [("Off", None), ("At the start", Some(0)), ("5 min before", Some(5)), ("10 min before", Some(10)),
+                        ("15 min before", Some(15)), ("30 min before", Some(30)), ("1 hour before", Some(60)), ("1 day before", Some(1440))];
+                    ui.horizontal(|ui| {
+                        ui.label(if it.time.is_some() || it.alarm.is_none() { "⏰ Alarm" } else { "⏰ Alarm (rings at 9am)" });
+                        egui::ComboBox::from_id_salt("alarm").selected_text(ALARMS.iter().find(|a| a.1 == it.alarm).map_or("Off", |a| a.0))
+                            .show_ui(ui, |ui| for (label, v) in ALARMS { ui.selectable_value(&mut it.alarm, v, label); });
+                    });
                     ui.horizontal(|ui| {
                         if ui.button(body("Delete", 13.0, egui::Color32::from_rgb(229, 72, 77))).clicked() { let id = it.id.clone(); action = Some(Box::new(move |a| a.mutate(|d| upd(&mut d.items, &id, |x| x.deleted = true)))); close = true; }
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {

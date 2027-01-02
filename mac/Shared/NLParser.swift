@@ -10,6 +10,7 @@ struct Parsed: Equatable {
     var duration: Int?
     var repeatDays: [Int]
     var endDate: String? = nil    // "3 days" / "for 2 weeks": last day (a repeat stops after it)
+    var alarm: Int? = nil         // "alarm" / "alarm 10 min before": minutes before the start
 }
 
 enum NLParser {
@@ -41,6 +42,7 @@ enum NLParser {
         var repeatDays: [Int] = []
         var tonight = false
         var span = 0
+        var alarm: Int?
 
         func take(_ range: ClosedRange<Int>) {
             for i in range { used[i] = true }
@@ -53,6 +55,21 @@ enum NLParser {
         while i < n {
             guard let t = tok(i) else { i += 1; continue }
 
+            // alarm / reminder, optionally "alarm 10 min before", "remind me 15 min before"
+            if t == "alarm" || t == "reminder" || (t == "remind" && tok(i + 1) == "me") {
+                var j = i + (t == "remind" ? 2 : 1), before = 0
+                if let (m, len) = durationAt(j, low, used), tok(j + len) == "before" { before = m; j += len + 1 }
+                alarm = before; take(i...(j - 1))
+                if i > 0, !used[i - 1], ["with", "set"].contains(low[i - 1]) { used[i - 1] = true }
+                i = j; continue
+            }
+            // "the day after tomorrow", "day after tomorrow", "next to next day" → in 2 days; "next day" → tomorrow
+            let tmrw: Set<String> = ["tomorrow", "tmrw", "tmr"]
+            if t == "the", tok(i + 1) == "day", tok(i + 2) == "after", let x = tok(i + 3), tmrw.contains(x) { date = DateKey.add(2, to: ref); take(i...(i + 3)); i += 4; continue }
+            if t == "day", tok(i + 1) == "after", let x = tok(i + 2), tmrw.contains(x) { date = DateKey.add(2, to: ref); take(i...(i + 2)); i += 3; continue }
+            if t == "next", tok(i + 1) == "to", tok(i + 2) == "next", tok(i + 3) == "day" { date = DateKey.add(2, to: ref); take(i...(i + 3)); i += 4; continue }
+            if t == "overmorrow" { date = DateKey.add(2, to: ref); take(i...i); i += 1; continue }
+            if t == "next", tok(i + 1) == "day" { date = DateKey.add(1, to: ref); take(i...(i + 1)); i += 2; continue }
             // for / next <N days|weeks>, or just "3 days"
             if t == "for" || t == "next", let (days, len) = spanAt(i + 1, low, used, afterFor: true) {
                 span = days; take(i...(i + len)); i += len + 1; continue
@@ -91,7 +108,7 @@ enum NLParser {
             // relative days
             if t == "today" { date = ref; take(i...i); i += 1; continue }
             if t == "tonight" { date = ref; tonight = true; take(i...i); i += 1; continue }
-            if t == "tomorrow" || t == "tmrw" { date = DateKey.add(1, to: ref); take(i...i); i += 1; continue }
+            if t == "tomorrow" || t == "tmrw" || t == "tmr" { date = DateKey.add(1, to: ref); take(i...i); i += 1; continue }
             if t == "next", let x = tok(i + 1), let wd = weekdays[x] {
                 date = nextWeekday(wd, from: ref, allowToday: false); take(i...(i + 1)); i += 2; continue
             }
@@ -106,7 +123,7 @@ enum NLParser {
         }
 
         if tonight && time == nil { time = 19 * 60 }
-        let isItem = date != nil || time != nil || !repeatDays.isEmpty || span > 0
+        let isItem = date != nil || time != nil || !repeatDays.isEmpty || span > 0 || alarm != nil
         guard isItem else {
             let whole = input.split(whereSeparator: \.isWhitespace).joined(separator: " ")
             return Parsed(kind: .list, title: capitalized(whole), date: nil, time: nil, duration: nil, repeatDays: [])
@@ -114,7 +131,7 @@ enum NLParser {
         if date == nil { date = defaultDate ?? ref }
         let title = capitalized(raw.indices.filter { !used[$0] }.map { raw[$0] }.joined(separator: " "))
         return Parsed(kind: .item, title: title.isEmpty ? "Untitled" : title, date: date, time: time, duration: duration, repeatDays: repeatDays,
-                      endDate: span > 1 ? date.map { DateKey.add(span - 1, to: $0) } : nil)
+                      endDate: span > 1 ? date.map { DateKey.add(span - 1, to: $0) } : nil, alarm: alarm)
     }
 
     // MARK: helpers

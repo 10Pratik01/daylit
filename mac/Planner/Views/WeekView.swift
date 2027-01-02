@@ -1,5 +1,7 @@
 import SwiftUI
+#if os(macOS)
 import AppKit
+#endif
 
 /// An event being dragged: the item, the occurrence picked up, the day under the pointer at pick-up, the block's frame then,
 /// the pointer's travel and the drop slot. On drop, `landing` is where the lifted copy glides before the real block takes over.
@@ -37,19 +39,40 @@ struct WeekView: View {
     @State private var resizeBase: PlanItem?
     @State private var gridWidth: CGFloat = 0
     @State private var keyMonitor: Any?
+    @State private var selected = DateKey.today      // the day shown on a phone
+    #if os(iOS)
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    var phone: Bool { sizeClass == .compact }
+    #else
+    let phone = false
+    #endif
 
     let hourH: CGFloat = 52
     let gutter: CGFloat = 52
 
     var body: some View {
         let k = model.today
-        let days = (0..<7).map { DateKey.add($0, to: weekStart) }
+        let week = (0..<7).map { DateKey.add($0, to: weekStart) }
+        // a phone shows one day of the week at a time
+        let days = phone ? [week.contains(selected) ? selected : (week.contains(k) ? k : week[0])] : week
         // In another week, weekday words resolve inside that week.
-        let ref = weekStart > k ? weekStart : (DateKey.add(6, to: weekStart) < k ? weekStart : k)
+        let ref = phone ? days[0] : (weekStart > k ? weekStart : (DateKey.add(6, to: weekStart) < k ? weekStart : k))
 
         VStack(alignment: .leading, spacing: 14) {
+            if phone {
+                HStack(spacing: 8) {
+                    Text(rangeTitle(week)).font(Fonts.display(30)).lineLimit(1).minimumScaleFactor(0.6)
+                    Spacer(minLength: 4)
+                    RoundIconButton(icon: "chevron.left", label: "Previous week") { weekStart = DateKey.add(-7, to: weekStart); selected = weekStart }
+                    RoundIconButton(icon: "chevron.right", label: "Next week") { weekStart = DateKey.add(7, to: weekStart); selected = weekStart }
+                }
+                EntryField(placeholder: "dentist tue 4pm") { text in model.addEntry(text, ref: ref, defaultDate: ref, forceItem: true) }
+                if !model.moveUndo.isEmpty {
+                    Button { withAnimation(.snappy) { model.undoMove() } } label: { Label("Undo the last move", systemImage: "arrow.uturn.backward").font(Fonts.body(12, .semibold)) }
+                }
+            } else {
             HStack(spacing: 12) {
-                Text(rangeTitle(days)).font(Fonts.display(46)).lineLimit(1).minimumScaleFactor(0.6)
+                Text(rangeTitle(week)).font(Fonts.display(46)).lineLimit(1).minimumScaleFactor(0.6)
                 RoundIconButton(icon: "chevron.left", label: "Previous week") { weekStart = DateKey.add(-7, to: weekStart) }
                 Button("This week") { weekStart = DateKey.weekStart(k) }
                     .buttonStyle(.plain).font(Fonts.body(12, .semibold))
@@ -79,17 +102,21 @@ struct WeekView: View {
                 }
                 .frame(maxWidth: 380)
             }
+            }
             upcoming(k)
-            grid(days, today: k)
+            grid(days, week: week, today: k)
         }
-        .padding(20)
+        .padding(phone ? 12 : 20)
         .background(CardBackground(hero: true))
-        .padding(.horizontal, 22).padding(.bottom, 22)
+        .padding(.horizontal, phone ? 10 : 22).padding(.bottom, phone ? 10 : 22)
         .sheet(item: $editing) { ItemEditor(item: $0) }
+        #if os(macOS)
         .onAppear(perform: installUndoKey)
         .onDisappear { if let m = keyMonitor { NSEvent.removeMonitor(m); keyMonitor = nil } }
+        #endif
     }
 
+    #if os(macOS)
     /// ⌘Z undoes the last move, except while a text field is being edited (then it undoes typing as usual).
     func installUndoKey() {
         guard keyMonitor == nil else { return }
@@ -103,6 +130,7 @@ struct WeekView: View {
             return e
         }
     }
+    #endif
 
     func rangeTitle(_ days: [String]) -> String {
         guard let a = DateKey.date(days[0]), let b = DateKey.date(days[6]) else { return "" }
@@ -133,7 +161,9 @@ struct WeekView: View {
         }
     }
 
-    var colW: CGFloat { max(0, (gridWidth - gutter) / 7) }
+    var colW: CGFloat { max(0, (gridWidth - gutter) / (phone ? 1 : 7)) }
+    /// Points per day for sideways drags: a column, or on a phone (one day shown) a seventh of the width.
+    var dayStep: CGFloat { phone ? colW / 7 : colW }
 
     /// The data as drawn: while a corner handle is dragged, the item shows its new size.
     var shown: PlannerData {
@@ -143,7 +173,7 @@ struct WeekView: View {
         return d
     }
 
-    func grid(_ days: [String], today k: String) -> some View {
+    func grid(_ days: [String], week: [String], today k: String) -> some View {
         let data = shown
         let allDay = allDayPlaced(days, data)
         let rows = Int(((allDay.map(\.rect.maxY).max() ?? 0) / 27).rounded(.up))
@@ -152,14 +182,17 @@ struct WeekView: View {
         return VStack(spacing: 0) {
             // Day headers
             HStack(spacing: 0) {
-                Color.clear.frame(width: gutter, height: 1)
-                ForEach(days, id: \.self) { d in
+                Color.clear.frame(width: phone ? 0 : gutter, height: 1)
+                ForEach(phone ? week : days, id: \.self) { d in
                     VStack(spacing: 2) {
                         Text(DateKey.weekdayShort[DateKey.weekday(d) - 1].uppercased()).font(Fonts.label(10)).foregroundStyle(t.muted)
-                        Text(DateKey.date(d)?.formatted(.dateTime.day()) ?? "").font(Fonts.display(30))
+                        Text(DateKey.date(d)?.formatted(.dateTime.day()) ?? "").font(Fonts.display(phone ? 22 : 30))
                             .foregroundStyle(d == k ? t.accent : t.text)
                     }
-                    .frame(maxWidth: .infinity)
+                    .frame(maxWidth: .infinity).padding(.vertical, phone ? 4 : 0)
+                    .background(RoundedRectangle(cornerRadius: 10).fill(phone && d == days[0] ? t.accent.opacity(0.18) : .clear))
+                    .contentShape(Rectangle())
+                    .onTapGesture { if phone { selected = d } }
                 }
             }
             .padding(.bottom, 8)
@@ -266,10 +299,10 @@ struct WeekView: View {
     // MARK: placing blocks
 
     /// Where a timed item sits: its lane in its (first) day's column; a multi-day item runs on to its last day in this week.
-    func blockRect(_ it: PlanItem, on d: String, _ days: [String], _ data: PlannerData) -> CGRect? {
+    func blockRect(_ it: PlanItem, on d: String, _ days: [String], _ data: PlannerData, lanes: [String: (Int, Int)]? = nil) -> CGRect? {
         guard let tm = it.time, colW > 0, let a = days.firstIndex(of: d) else { return nil }
         let b = it.isMultiDay ? (days.lastIndex { it.occurs(on: $0) } ?? a) : a
-        let (lane, count) = layoutLanes(data.items(on: d).filter { $0.time != nil })[it.id] ?? (0, 1)
+        let (lane, count) = (lanes ?? layoutLanes(data.items(on: d).filter { $0.time != nil }))[it.id] ?? (0, 1)
         let w = (colW - 6) / CGFloat(count)
         let x = gutter + CGFloat(a) * colW + 3 + CGFloat(lane) * w
         let right = it.isMultiDay ? gutter + CGFloat(b + 1) * colW - 3 : x + w - 3
@@ -279,9 +312,11 @@ struct WeekView: View {
     func timedPlaced(_ days: [String], _ data: PlannerData) -> [Placed] {
         var out: [Placed] = [], seen = Set<String>()
         for d in days {
-            for it in data.items(on: d) where it.time != nil {
+            let timed = data.items(on: d).filter { $0.time != nil }
+            let lanes = layoutLanes(timed)   // once per day, not once per block
+            for it in timed {
                 if it.isMultiDay, !seen.insert(it.id).inserted { continue }
-                if let r = blockRect(it, on: d, days, data) { out.append(Placed(item: it, day: d, rect: r)) }
+                if let r = blockRect(it, on: d, days, data, lanes: lanes) { out.append(Placed(item: it, day: d, rect: r)) }
             }
         }
         return out
@@ -305,7 +340,7 @@ struct WeekView: View {
     }
 
     func dayAt(_ x: CGFloat, _ days: [String]) -> String {
-        days[min(6, max(0, Int(((x - gutter) / max(1, colW)).rounded(.down))))]
+        days[min(days.count - 1, max(0, Int(((x - gutter) / max(1, colW)).rounded(.down))))]
     }
 
     // MARK: moving
@@ -314,7 +349,9 @@ struct WeekView: View {
         DragGesture(minimumDistance: 4, coordinateSpace: .named("weekgrid"))
             .onChanged { v in
                 if drag?.id != p.item.id {
+                    #if os(macOS)
                     NSApp.keyWindow?.makeFirstResponder(nil)   // so ⌘Z right after a drag undoes it
+                    #endif
                     drag = EventDrag(item: p.item, day: p.day, from: dayAt(v.startLocation.x, days), frame: p.rect)
                     withAnimation(.spring(duration: 0.22, bounce: 0.35)) { drag?.lifted = true }
                 }
@@ -409,7 +446,7 @@ struct WeekView: View {
                             n.duration = min(max(15, Int(len.rounded()) * 15), 24 * 60 - tm)
                         }
                         if base.repeatDays.isEmpty, let start = base.date, colW > 0 {
-                            let end = DateKey.add(Int((v.translation.width / colW).rounded()), to: base.endDate ?? start)
+                            let end = DateKey.add(Int((v.translation.width / max(1, dayStep)).rounded()), to: base.endDate ?? start)
                             n.endDate = end > start ? end : nil
                         }
                         if n != resizing { resizing = n }
@@ -484,7 +521,9 @@ private struct ResizeGrip: View {
         .contentShape(Rectangle())
         .onHover { on in
             hover = on
+            #if os(macOS)
             if on { (edge ? NSCursor.resizeLeftRight : NSCursor.crosshair).push() } else { NSCursor.pop() }
+            #endif
         }
         .help(edge ? "Drag to make it last more days" : "Drag the corner: down for longer, right for more days")
     }
@@ -507,6 +546,7 @@ struct EventBlock: View {
             VStack(alignment: .leading, spacing: 1) {
                 HStack(spacing: 4) {
                     if collision { Image(systemName: "exclamationmark.triangle.fill").font(.system(size: 9, weight: .bold)).foregroundStyle(.red) }
+                    if item.alarm != nil { Image(systemName: "bell.fill").font(.system(size: 8, weight: .bold)).foregroundStyle(t.accent).accessibilityLabel("Alarm") }
                     Text(item.title).font(Fonts.body(12, .semibold)).lineLimit(compact ? 1 : 2)
                         .strikethrough(done, color: t.muted)
                 }

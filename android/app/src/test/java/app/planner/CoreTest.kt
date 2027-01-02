@@ -27,6 +27,7 @@ class NLParserTest {
             assertEquals(input, x["duration"]!!.jsonPrimitive.intOrNull, p.duration)
             assertEquals(input, x["repeatDays"]!!.jsonArray.map { it.jsonPrimitive.int }, p.repeatDays)
             assertEquals(input, x["endDate"]?.jsonPrimitive?.contentOrNull, p.endDate)
+            assertEquals(input, x["alarm"]?.jsonPrimitive?.intOrNull, p.alarm)
         }
     }
 }
@@ -159,5 +160,15 @@ class CoreTest {
             "habits":[{"id":"h","name":"H","days":[1],"doneDates":[],"updatedAt":1,"deleted":false,"order":null}]}""")
         assertEquals(1, d.items.size)
         assertEquals(1, d.habits.size)
+    }
+
+    @Test fun alarmsRingBeforeTheStart() {
+        var d = PlannerData(items = listOf(PlanItem(title = "Dentist", date = "2026-12-15", time = 960, alarm = 10),
+            PlanItem(title = "Pills", date = "2026-12-15", alarm = 0), PlanItem(title = "No alarm", date = "2026-12-15", time = 600)))
+        val now = java.time.LocalDateTime.of(2026, 12, 15, 8, 0)
+        val up = d.upcomingAlarms(now, 1)
+        assertEquals(listOf("Pills" to "09:00", "Dentist" to "15:50"), up.map { it.first.title to it.third.toLocalTime().toString() })
+        d = d.copy(items = d.items.mapIndexed { i, x -> if (i == 0) x.copy(doneDates = listOf("2026-12-15")) else x })
+        assertEquals(1, d.upcomingAlarms(now, 1).size)
     }
 }

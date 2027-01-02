@@ -40,6 +40,15 @@
     { "input": "3-day workshop fri", "expect": {"kind": "item", "title": "Workshop", "date": "2026-12-18", "endDate": "2026-12-20", "time": null, "duration": null, "repeatDays": []} },
     { "input": "conference next 2 days 9am to 5pm", "expect": {"kind": "item", "title": "Conference", "date": "2026-12-15", "endDate": "2026-12-16", "time": 540, "duration": 480, "repeatDays": []} },
     { "input": "yoga every mon for 4 weeks", "expect": {"kind": "item", "title": "Yoga", "date": "2026-12-15", "endDate": "2027-01-11", "time": null, "duration": null, "repeatDays": [1]} },
-    { "input": "once a day", "expect": {"kind": "list", "title": "Once a day", "date": null, "endDate": null, "time": null, "duration": null, "repeatDays": []} }
+    { "input": "once a day", "expect": {"kind": "list", "title": "Once a day", "date": null, "endDate": null, "time": null, "duration": null, "repeatDays": []} },
+    { "input": "call mom next day", "expect": {"kind": "item", "title": "Call mom", "date": "2026-12-16", "endDate": null, "time": null, "duration": null, "repeatDays": []} },
+    { "input": "gym tmr 7am", "expect": {"kind": "item", "title": "Gym", "date": "2026-12-16", "endDate": null, "time": 420, "duration": null, "repeatDays": []} },
+    { "input": "dentist day after tomorrow 4pm", "expect": {"kind": "item", "title": "Dentist", "date": "2026-12-17", "endDate": null, "time": 960, "duration": null, "repeatDays": []} },
+    { "input": "pay rent on the day after tomorrow", "expect": {"kind": "item", "title": "Pay rent", "date": "2026-12-17", "endDate": null, "time": null, "duration": null, "repeatDays": []} },
+    { "input": "submit report next to next day", "expect": {"kind": "item", "title": "Submit report", "date": "2026-12-17", "endDate": null, "time": null, "duration": null, "repeatDays": []} },
+    { "input": "team sync next day 10am alarm", "expect": {"kind": "item", "title": "Team sync", "date": "2026-12-16", "endDate": null, "time": 600, "duration": null, "repeatDays": [], "alarm": 0} },
+    { "input": "flight fri 6am alarm 30 min before", "expect": {"kind": "item", "title": "Flight", "date": "2026-12-18", "endDate": null, "time": 360, "duration": null, "repeatDays": [], "alarm": 30} },
+    { "input": "take pills 9pm remind me", "expect": {"kind": "item", "title": "Take pills", "date": "2026-12-15", "endDate": null, "time": 1260, "duration": null, "repeatDays": [], "alarm": 0} },
+    { "input": "water plants with alarm", "expect": {"kind": "item", "title": "Water plants", "date": "2026-12-15", "endDate": null, "time": null, "duration": null, "repeatDays": [], "alarm": 0} }
   ]
 }

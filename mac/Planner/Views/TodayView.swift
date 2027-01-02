@@ -51,7 +51,7 @@ struct TodayView: View {
 
     var body: some View {
         GeometryReader { geo in
-            let cols = geo.size.width >= 1300 ? 4 : geo.size.width >= 980 ? 3 : 2
+            let cols = geo.size.width >= 1300 ? 4 : geo.size.width >= 980 ? 3 : geo.size.width >= 600 ? 2 : 1   // 1 on a phone
             let ids = Cards.ordered(model.data).filter { !model.data.prefs.hiddenCards.contains($0) }
             let layout = floating ? AnyLayout(FloatingLayout(columns: cols, spacing: gap, stored: model.data.prefs.cardPositions))
                                   : AnyLayout(Masonry(columns: cols, spacing: gap))
@@ -77,7 +77,7 @@ struct TodayView: View {
                     .coordinateSpace(.named("today"))
                     .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { gridWidth = $0 }
                 }
-                .padding(.horizontal, 22).padding(.bottom, 28)
+                .padding(.horizontal, sidePadding).padding(.bottom, 28)
             }
             .scrollIndicators(.never)
         }
@@ -95,7 +95,9 @@ struct TodayView: View {
                     .font(.system(size: 11, weight: .bold)).foregroundStyle(t.accent).padding(12)
             }
             .contentShape(RoundedRectangle(cornerRadius: t.corner, style: .continuous))
+            #if os(macOS)
             .onHover { inside in if inside { NSCursor.openHand.push() } else { NSCursor.pop() } }
+            #endif
             .gesture(
                 DragGesture(minimumDistance: 3, coordinateSpace: .named("today"))
                     .onChanged { v in
@@ -353,9 +355,11 @@ struct DumpCard: View {
             HStack(spacing: 8) {
                 RoundIconButton(icon: "mic.fill", label: "Dictate") {
                     focused = true
+                    #if os(macOS)
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
                         NSApp.sendAction(Selector(("startDictation:")), to: nil, from: nil)
                     }
+                    #endif   // iPhone: the keyboard's own mic button dictates
                 }
                 ScrollView(.horizontal) {
                     HStack(spacing: 6) {
@@ -482,7 +486,8 @@ struct PlanRow: View {
             VStack(alignment: .leading, spacing: 1) {
                 Text(item.title).font(Fonts.body(13, .semibold))
                     .strikethrough(done, color: t.muted).foregroundStyle(done ? t.muted : t.text)
-                let sub = [item.duration.map(DateKey.durationLabel), item.repeatDays.isEmpty ? nil : "repeats"].compactMap { $0 }
+                let sub = [item.duration.map(DateKey.durationLabel), item.repeatDays.isEmpty ? nil : "repeats",
+                           item.alarm.map { $0 == 0 ? "⏰ alarm" : "⏰ \(DateKey.durationLabel($0)) before" }].compactMap { $0 }
                 if !sub.isEmpty {
                     Text(sub.joined(separator: " · ")).font(Fonts.body(10)).foregroundStyle(t.muted)
                 }

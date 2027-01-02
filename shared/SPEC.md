@@ -142,11 +142,26 @@ Shared test vectors: `shared/nlp-cases.json` (reference date **Tue 2026-12-15**)
   duration = end − start. A missing am/pm: the end is the first such time after the start; the start is the last such time
   before the end; with neither, 1–6 (and 12) o'clock mean afternoon, 7–11 morning. One side needs a colon, am/pm, `noon` or
   `midnight` (so `pages 10 to 20` stays text). The range must end after it starts.
+- more days (v1.3): `tomorrow` / `tmr` / `next day` → tomorrow; `day after tomorrow` / `the day after tomorrow` /
+  `next to next day` / `overmorrow` → in 2 days.
+- alarm (v1.3): `alarm`, `reminder`, `remind me`, `with alarm`, optionally followed by `<duration> before`
+  (`alarm 10 min before`) → `alarm` = minutes before the start (0 = at the start). Makes a plan item even without a time.
 - days (v1.2.1): `3 days`, `for 3 days`, `next 3 days`, `two weeks`, `for a week`, `3-day` → `endDate` = start + N − 1
   (with a repeat, the repeat stops then). Makes a plan item even without a time (multi-day, all day).
 - the rest is the title (connector words `at`, `on`, `from` removed, first letter capitalised)
 - "Sort it": a line with any day, time or repeat becomes a plan item; anything else goes to The List (title = the whole line, first letter capitalised). A duration alone does not make a plan item.
 - Quick add in a context with a default date (Today's plan, a week column) uses that date when no day is given.
+
+## Alarms (v1.3)
+- **PlanItem.alarm** minutes before the start, optional (null = no alarm). It rings at `time − alarm` on every day the item
+  occurs and isn't done that day; items without a time ring at 9:00 − alarm. Editors offer Off, At the start, 5 / 10 / 15 / 30 min,
+  1 hour, 1 day before. Older clients ignore the field.
+- Mac / iPhone: local notifications for the next 14 days (≤ 60), rebuilt after edits settle; actions Done (marks that day
+  done) and Snooze (10 minutes). Android: the next alarm as an AlarmManager alarm clock; when it fires every alarm due that
+  minute rings on the "Alarms" channel (alarm sound, insistent) with Done / Snooze 10 min; rescheduled after saves, boot and
+  clock changes. Windows: while the app runs, an always-on-top alarm window with sound and Done / Snooze / Dismiss. The web
+  app stores the field (from typed entries) but does not ring.
+- Environments: `ios` joins `combined, mac, android, windows, web` (an iPhone in separate mode syncs the `ios` planner).
 
 ## Per-device look (v1.2.2)
 - Me → Look has "Use a different look on this device". Off (default): the look is `prefs.themeId/custom/glass/corner`,

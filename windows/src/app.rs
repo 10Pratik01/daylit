@@ -59,6 +59,12 @@ pub struct App {
     pub view_day: Option<String>,
     pub habit_week: Option<String>,
     pub view_year: Option<i32>,
+    /// Alarms ringing now (item, day), alarms snoozed until a time, and the moment alarms were last checked.
+    pub ringing: Vec<(PlanItem, String)>,
+    pub snoozed: Vec<(PlanItem, String, chrono::NaiveDateTime)>,
+    alarm_checked: chrono::NaiveDateTime,
+    /// When the next alarm rings, as last computed; None after any change (then it is computed again).
+    next_alarm: Option<Option<chrono::NaiveDateTime>>,
 }
 
 impl App {
@@ -74,6 +80,7 @@ impl App {
             dirty_since: None, last_sync_try: Instant::now() - Duration::from_secs(120), theme, pending_push: true, pushing: false,
             assistant: None, ai_models: vec![], ai_provider_pick: "gemini".into(), chat: vec![], chat_busy: false, assistant_error: String::new(),
             arranging: false, card_rects: HashMap::new(), card_drag: None, grid_width: 0.0, view_day: None, habit_week: None, view_year: None,
+            ringing: vec![], snoozed: vec![], alarm_checked: chrono::Local::now().naive_local(), next_alarm: None,
         }
     }
 
@@ -85,12 +92,46 @@ impl App {
 
     pub fn mutate(&mut self, f: impl FnOnce(&mut PlannerData)) {
         f(&mut self.data);
+        self.next_alarm = None;
         self.theme = Theme::from(&self.look_prefs());
         self.dirty_since.get_or_insert(Instant::now());
     }
 
     /// Called every frame: debounced save, periodic sync, apply sync results.
     pub fn is_dirty(&self) -> bool { self.dirty_since.is_some() }
+    /// Alarms that came due since the last check start ringing. Returns how long until the next one (to wake the UI then).
+    pub fn check_alarms(&mut self) -> Option<Duration> {
+        let now = chrono::Local::now().naive_local();
+        // Nothing changed and nothing is due yet: no need to scan the plan again (this runs every frame).
+        let snooze_next = self.snoozed.iter().map(|s| s.2).min();
+        if let Some(next) = self.next_alarm {
+            let soonest = next.into_iter().chain(snooze_next).min();
+            if soonest.is_none_or(|n| n > now) { self.alarm_checked = now; return soonest.and_then(|n| (n - now).to_std().ok()); }
+        }
+        for (it, day, _) in self.data.upcoming_alarms(self.alarm_checked, 1).into_iter().filter(|a| a.2 <= now) {
+            if !self.ringing.iter().any(|(r, d)| r.id == it.id && *d == day) { self.ringing.push((it, day)); }
+        }
+        let (due, later): (Vec<_>, Vec<_>) = std::mem::take(&mut self.snoozed).into_iter().partition(|s| s.2 <= now);
+        self.snoozed = later;
+        self.ringing.extend(due.into_iter().map(|(it, d, _)| (it, d)));
+        self.alarm_checked = now;
+        let upcoming = self.data.upcoming_alarms(now, 14).first().map(|a| a.2);
+        self.next_alarm = Some(upcoming);
+        let next = upcoming.into_iter().chain(self.snoozed.iter().map(|s| s.2)).min()?;
+        (next - now).to_std().ok()
+    }
+
+    /// Ringing alarm buttons: done (marks that day done), snooze 10 minutes, or dismiss.
+    pub fn answer_alarm(&mut self, i: usize, action: &str) {
+        if i >= self.ringing.len() { return; }
+        let (it, day) = self.ringing.remove(i);
+        match action {
+            "done" => if self.data.items.iter().any(|x| x.id == it.id && !x.is_done(&day)) { self.toggle_item(&it.id, &day); },
+            "snooze" => self.snoozed.push((it, day, chrono::Local::now().naive_local() + chrono::Duration::minutes(10))),
+            _ => {}
+        }
+    }
+
     pub fn tick(&mut self) {
         if let Some(t) = self.dirty_since { if t.elapsed() > Duration::from_millis(350) { self.save_now(); } }
         while let Ok(r) = self.syncer.rx.try_recv() {
@@ -101,7 +142,7 @@ impl App {
                     if env != self.device.env() { self.pending_push = true; continue; }   // switched environment mid-request
                     self.device.version = version;
                     let merged = merge(&self.data, &data);
-                    if merged != self.data { self.data = merged; self.theme = Theme::from(&self.look_prefs()); let _ = self.store.save(&self.data, self.device.env()); }
+                    if merged != self.data { self.data = merged; self.next_alarm = None; self.theme = Theme::from(&self.look_prefs()); let _ = self.store.save(&self.data, self.device.env()); }
                     self.device.last_sync = Some(now_ms());
                     if let Some(n) = display_name { if n != self.device.display_name { self.name_buf = n.clone(); self.device.display_name = n; } }
                     self.store.save_device(&self.device);
@@ -126,7 +167,7 @@ impl App {
                         Ok(sync::AssistantReply::Chat { env, reply, data }) => {
                             self.chat.push(("assistant".into(), reply));
                             if let (Some(d), true) = (data, env == self.device.env()) {
-                                self.data = merge(&self.data, &d); self.theme = Theme::from(&self.look_prefs());
+                                self.data = merge(&self.data, &d); self.next_alarm = None; self.theme = Theme::from(&self.look_prefs());
                                 let _ = self.store.save(&self.data, self.device.env());
                             }
                         }
@@ -272,6 +313,7 @@ impl App {
         self.device.mode = mode.into();
         self.store.save_device(&self.device);
         self.data = self.store.load(self.device.env()).unwrap_or_else(|| if mode == "combined" { PlannerData::default() } else { seed() });
+        self.next_alarm = None;
         self.theme = Theme::from(&self.look_prefs());
         self.sync_now();
     }
@@ -287,6 +329,7 @@ impl App {
         d.years.iter_mut().for_each(|r| r.updated_at = t); d.notes.iter_mut().for_each(|r| r.updated_at = t);
         d.trackers.iter_mut().for_each(|r| r.updated_at = t); d.projects.iter_mut().for_each(|r| r.updated_at = t);
         self.data = d;
+        self.next_alarm = None;
         self.theme = Theme::from(&self.look_prefs());
         self.save_now();
     }
@@ -335,7 +378,7 @@ impl App {
         if force_item && p.kind == Kind::List { p.kind = Kind::Item; p.date = Some(default_date.unwrap_or(&today).to_string()); }
         let q = p.clone();
         self.mutate(|d| match q.kind {
-            Kind::Item => d.items.push(PlanItem { title: q.title, date: q.date, end_date: q.end_date, time: q.time, duration: q.duration, repeat_days: q.repeat_days, created_at: Some(now_ms()), ..Default::default() }),
+            Kind::Item => d.items.push(PlanItem { title: q.title, date: q.date, end_date: q.end_date, alarm: q.alarm, time: q.time, duration: q.duration, repeat_days: q.repeat_days, created_at: Some(now_ms()), ..Default::default() }),
             Kind::List => d.list.push(ListItem { title: q.title, ..Default::default() }),
         });
         Some(p)
@@ -371,6 +414,23 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("planner-app-{}", new_id()));
         (App::new(Store::at(dir.clone())), dir)
     }
+
+    #[test]
+    fn due_alarm_rings_once_and_snoozes() {
+        let (mut a, dir) = app();
+        let now = chrono::Local::now().naive_local();
+        let minute = now.format("%H").to_string().parse::<i32>().unwrap() * 60 + now.format("%M").to_string().parse::<i32>().unwrap();
+        a.mutate(|d| d.items.push(PlanItem { id: "al".into(), title: "Call".into(), date: Some(a_today()), time: Some(minute), alarm: Some(0), ..Default::default() }));
+        a.alarm_checked = now - chrono::Duration::minutes(10);
+        a.check_alarms();
+        assert_eq!(a.ringing.len(), 1, "due this minute: rings");
+        a.check_alarms();
+        assert_eq!(a.ringing.len(), 1, "not twice");
+        a.answer_alarm(0, "snooze");
+        assert!(a.ringing.is_empty() && a.snoozed.len() == 1);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+    fn a_today() -> String { chrono::Local::now().format("%Y-%m-%d").to_string() }
 
     #[test]
     fn device_look_stays_on_this_device() {

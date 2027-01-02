@@ -264,7 +264,8 @@ fun PlanRow(item: PlanItem, day: String, isNext: Boolean, onEdit: () -> Unit) {
         Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f)) {
             Text(item.title, style = body(14.sp, if (done) th.muted else th.text, FontWeight.SemiBold).copy(textDecoration = if (done) TextDecoration.LineThrough else null))
-            val sub = listOfNotNull(item.duration?.let(DateKey::durationLabel), if (item.repeatDays.isNotEmpty()) "repeats" else null)
+            val sub = listOfNotNull(item.duration?.let(DateKey::durationLabel), if (item.repeatDays.isNotEmpty()) "repeats" else null,
+                item.alarm?.let { if (it == 0) "⏰ alarm" else "⏰ ${DateKey.durationLabel(it)} before" })
             if (sub.isNotEmpty()) Text(sub.joinToString(" · "), style = body(11.sp, th.muted))
         }
         CheckCircle(done) { Repo.toggleItem(item.id, day) }

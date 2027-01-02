@@ -80,6 +80,7 @@ struct PlanItem: Record, Equatable {
     var endDate: String? = nil
     /// When it was added (ms); lets Today's Day record show "added that day".
     var createdAt: Int64? = nil
+    var alarm: Int? = nil         // minutes before the start to ring (v1.3); nil = no alarm. No time → rings at 9:00
 }
 
 struct ListItem: Record, Equatable {

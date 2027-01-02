@@ -4,6 +4,11 @@ import android.app.Application
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
+import app.planner.alarm.Alarms
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -42,7 +47,9 @@ class PlannerApp : Application() {
     override fun onCreate() {
         super.onCreate()
         Repo.init(this)
-        Repo.onSaved = { PlannerWidgets.refresh(this) }
+        Repo.onSaved = { PlannerWidgets.refresh(this); Alarms.schedule(this) }
+        Alarms.channel(this)
+        Alarms.schedule(this)
     }
 }
 
@@ -58,7 +65,19 @@ class MainActivity : ComponentActivity() {
         // Save when leaving the app so nothing waits on the debounce.
         lifecycleScope.launch { repeatOnLifecycle(Lifecycle.State.STARTED) { try { delay(Long.MAX_VALUE) } finally { Repo.saveNow() } } }
         setContent { App(tab) }
+        // Ask to show notifications once there is an alarm to ring (Android 13+).
+        lifecycleScope.launch {
+            Repo.data.collect { d ->
+                if (!asked && Build.VERSION.SDK_INT >= 33 && d.items.any { !it.deleted && it.alarm != null } &&
+                    checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                    asked = true
+                    askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+                }
+            }
+        }
     }
+    private var asked = false
+    private val askNotifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
 
     override fun onNewIntent(intent: android.content.Intent) {
         super.onNewIntent(intent)

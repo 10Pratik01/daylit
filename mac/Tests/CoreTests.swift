@@ -1,7 +1,7 @@
 import XCTest
 
 final class NLParserTests: XCTestCase {
-    struct Expect: Decodable { let kind: String; let title: String; let date: String?; let time: Int?; let duration: Int?; let repeatDays: [Int]; let endDate: String? }
+    struct Expect: Decodable { let kind: String; let title: String; let date: String?; let time: Int?; let duration: Int?; let repeatDays: [Int]; let endDate: String?; let alarm: Int? }
     struct Case: Decodable { let input: String; let defaultDate: String?; let expect: Expect? }
     struct File: Decodable { let ref: String; let cases: [Case] }
 
@@ -20,6 +20,7 @@ final class NLParserTests: XCTestCase {
             XCTAssertEqual(p.duration, e.duration, c.input)
             XCTAssertEqual(p.repeatDays, e.repeatDays, c.input)
             XCTAssertEqual(p.endDate, e.endDate, c.input)
+            XCTAssertEqual(p.alarm, e.alarm, c.input)
         }
     }
 }
@@ -176,5 +177,18 @@ final class CoreTests: XCTestCase {
         XCTAssertTrue(trip.isMultiDay)
         trip.repeatDays = [1]
         XCTAssertFalse(trip.isMultiDay)
+    }
+
+    func testAlarmsRingBeforeTheStart() {
+        var d = PlannerData()
+        var a = PlanItem(title: "Dentist", date: "2026-12-15", time: 16 * 60); a.alarm = 10
+        var b = PlanItem(title: "Pills", date: "2026-12-15"); b.alarm = 0
+        d.items = [a, b, PlanItem(title: "No alarm", date: "2026-12-15", time: 600)]
+        let now = DateKey.cal.date(bySettingHour: 8, minute: 0, second: 0, of: DateKey.date("2026-12-15")!)!
+        let up = d.upcomingAlarms(after: now, days: 1)
+        XCTAssertEqual(up.map(\.item.title), ["Pills", "Dentist"])
+        XCTAssertEqual(up.map { DateKey.minutesNow($0.at) }, [540, 950])
+        d.items[0].doneDates = ["2026-12-15"]
+        XCTAssertEqual(d.upcomingAlarms(after: now, days: 1).count, 1)
     }
 }

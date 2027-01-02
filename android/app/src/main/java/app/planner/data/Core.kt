@@ -36,6 +36,7 @@ object DateKey {
 data class Parsed(
     val kind: Kind, val title: String, val date: String?, val time: Int?, val duration: Int?, val repeatDays: List<Int>,
     val endDate: String? = null,   // "3 days" / "for 2 weeks": last day (a repeat stops after it)
+    val alarm: Int? = null,        // "alarm" / "alarm 10 min before": minutes before the start
 ) { enum class Kind { ITEM, LIST } }
 
 /** Natural-language entry ("dentist tue 4pm"). Rules/test vectors: shared/SPEC.md, shared/nlp-cases.json. */
@@ -62,7 +63,8 @@ object NLParser {
         val n = raw.size
         val used = BooleanArray(n)
         var date: String? = null; var time: Int? = null; var duration: Int? = null
-        var repeat = listOf<Int>(); var tonight = false; var span = 0
+        var repeat = listOf<Int>(); var tonight = false; var span = 0; var alarm: Int? = null
+        val tmrw = setOf("tomorrow", "tmrw", "tmr")
 
         fun take(from: Int, to: Int) {
             for (i in from..to) used[i] = true
@@ -75,6 +77,21 @@ object NLParser {
         while (i < n) {
             val t = tok(i)
             if (t == null) { i++; continue }
+            // alarm / reminder, optionally "alarm 10 min before", "remind me 15 min before"
+            if (t == "alarm" || t == "reminder" || (t == "remind" && tok(i + 1) == "me")) {
+                var j = i + (if (t == "remind") 2 else 1); var before = 0
+                val d = durationAt(j, low, used)
+                if (d != null && tok(j + d.second) == "before") { before = d.first; j += d.second + 1 }
+                alarm = before; take(i, j - 1)
+                if (i > 0 && !used[i - 1] && low[i - 1] in listOf("with", "set")) used[i - 1] = true
+                i = j; continue
+            }
+            // "the day after tomorrow", "day after tomorrow", "next to next day" → in 2 days; "next day" → tomorrow
+            if (t == "the" && tok(i + 1) == "day" && tok(i + 2) == "after" && tok(i + 3) in tmrw) { date = DateKey.add(2, ref); take(i, i + 3); i += 4; continue }
+            if (t == "day" && tok(i + 1) == "after" && tok(i + 2) in tmrw) { date = DateKey.add(2, ref); take(i, i + 2); i += 3; continue }
+            if (t == "next" && tok(i + 1) == "to" && tok(i + 2) == "next" && tok(i + 3) == "day") { date = DateKey.add(2, ref); take(i, i + 3); i += 4; continue }
+            if (t == "overmorrow") { date = DateKey.add(2, ref); take(i, i); i++; continue }
+            if (t == "next" && tok(i + 1) == "day") { date = DateKey.add(1, ref); take(i, i + 1); i += 2; continue }
             if (t == "for" || t == "next") {
                 val sp = spanAt(i + 1, low, used, afterFor = true)
                 if (sp != null) { span = sp.first; take(i, i + sp.second); i += sp.second + 1; continue }
@@ -111,7 +128,7 @@ object NLParser {
             when (t) {
                 "today" -> { date = ref; take(i, i); i++; continue }
                 "tonight" -> { date = ref; tonight = true; take(i, i); i++; continue }
-                "tomorrow", "tmrw" -> { date = DateKey.add(1, ref); take(i, i); i++; continue }
+                "tomorrow", "tmrw", "tmr" -> { date = DateKey.add(1, ref); take(i, i); i++; continue }
             }
             if (t == "next") {
                 val wd = tok(i + 1)?.let { weekdays[it] }
@@ -130,11 +147,11 @@ object NLParser {
         }
 
         if (tonight && time == null) time = 19 * 60
-        val isItem = date != null || time != null || repeat.isNotEmpty() || span > 0
+        val isItem = date != null || time != null || repeat.isNotEmpty() || span > 0 || alarm != null
         if (!isItem) return Parsed(Parsed.Kind.LIST, capitalized(input.trim().split(Regex("\\s+")).joinToString(" ")), null, null, null, emptyList())
         val title = capitalized(raw.indices.filter { !used[it] }.joinToString(" ") { raw[it] })
         val start = date ?: defaultDate ?: ref
-        return Parsed(Parsed.Kind.ITEM, title.ifEmpty { "Untitled" }, start, time, duration, repeat, if (span > 1) DateKey.add(span - 1, start) else null)
+        return Parsed(Parsed.Kind.ITEM, title.ifEmpty { "Untitled" }, start, time, duration, repeat, if (span > 1) DateKey.add(span - 1, start) else null, alarm)
     }
 
     fun capitalized(s: String): String = s.trim().replaceFirstChar { it.uppercase() }
@@ -282,9 +299,29 @@ val PlannerData.liveItems get() = items.filter { !it.deleted }
 val PlannerData.liveHabits: List<Habit> get() = habits.withIndex().filter { !it.value.deleted }
     .sortedWith(compareBy({ it.value.order ?: it.index.toDouble() }, { it.index })).map { it.value }
 
+/**
+ * Alarms due after `now` within `days` days: each item occurrence with an alarm, not done, ringing at its start minus
+ * `alarm` minutes (items without a time ring at 9:00). Sorted by when they ring.
+ */
+fun PlannerData.upcomingAlarms(now: java.time.LocalDateTime, days: Int = 14): List<Triple<PlanItem, String, java.time.LocalDateTime>> {
+    val today = now.toLocalDate()
+    val out = mutableListOf<Triple<PlanItem, String, java.time.LocalDateTime>>()
+    for (n in -1..days) {   // -1: an alarm set well before a start just after midnight rings the evening before
+        val day = today.plusDays(n.toLong())
+        val k = day.toString()
+        for (it in itemsOn(k)) {
+            val before = it.alarm ?: continue
+            if (it.isDone(k)) continue
+            val at = day.atStartOfDay().plusMinutes(((it.time ?: (9 * 60)) - before).toLong())
+            if (at.isAfter(now)) out += Triple(it, k, at)
+        }
+    }
+    return out.sortedBy { it.third }
+}
+
 /** Habit graph shade for a day, GitHub style: 0 = nothing done … 4 = every habit due that day done. */
 fun PlannerData.habitLevel(k: String): Int {
-    val hs = liveHabits
+    val hs = habits.filter { !it.deleted }   // order doesn't matter here: skip liveHabits' sort (called per graph square)
     val done = hs.count { k in it.doneDates }
     if (done == 0) return 0
     val due = maxOf(done, hs.count { it.isDue(k) })

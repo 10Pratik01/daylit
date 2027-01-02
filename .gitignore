@@ -2,6 +2,8 @@
 dist/
 mac/build/
 mac/Planner.xcodeproj/
+ios/build/
+ios/Daylit.xcodeproj/
 android/.gradle/
 android/.kotlin/
 android/build/

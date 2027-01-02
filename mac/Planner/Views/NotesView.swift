@@ -5,12 +5,20 @@ struct NotesView: View {
     @Environment(\.theme) private var t
     @State private var selected: String?
     @State private var search = ""
+    #if os(iOS)
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    private var phone: Bool { sizeClass == .compact }
+    #else
+    private let phone = false
+    #endif
 
     var body: some View {
         let notes = model.data.liveNotes
             .filter { search.isEmpty || $0.title.localizedCaseInsensitiveContains(search) || $0.body.localizedCaseInsensitiveContains(search) }
             .sorted { ($0.pinned ? 1 : 0, $0.updatedAt) > ($1.pinned ? 1 : 0, $1.updatedAt) }
         HStack(alignment: .top, spacing: 14) {
+            // a phone shows either the list or the open note
+            if !phone || selected == nil {
             VStack(alignment: .leading, spacing: 10) {
                 HStack {
                     Text("NOTES").font(Fonts.label(11)).tracking(1.6)
@@ -53,11 +61,17 @@ struct NotesView: View {
                 .scrollIndicators(.never)
             }
             .padding(16)
-            .frame(width: 300)
-            .frame(maxHeight: .infinity, alignment: .top)
+            .frame(width: phone ? nil : 300)
+            .frame(maxWidth: phone ? .infinity : nil, maxHeight: .infinity, alignment: .top)
             .background(CardBackground())
+            }
 
+            if !phone || selected != nil {
             Group {
+                if phone, selected != nil {
+                    Button { selected = nil } label: { Label("Notes", systemImage: "chevron.left").font(Fonts.body(14, .semibold)) }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
                 if let id = selected ?? notes.first?.id, let note = model.data.liveNotes.first(where: { $0.id == id }) {
                     NoteEditor(note: note).id(note.id)
                 } else {
@@ -69,11 +83,12 @@ struct NotesView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
             }
-            .padding(22)
+            .padding(phone ? 14 : 22)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(CardBackground())
+            }
         }
-        .padding(.horizontal, 22).padding(.bottom, 22)
+        .padding(.horizontal, phone ? 10 : 22).padding(.bottom, phone ? 10 : 22)
     }
 
     func newNote() {

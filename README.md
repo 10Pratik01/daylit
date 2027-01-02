@@ -1,11 +1,12 @@
 # Daylit apps
 
-A one-screen planner for **macOS**, **Android** and **Windows**. The apps work fully offline. Sign in to a Daylit
+A one-screen planner for **macOS**, **iPhone / iPad**, **Android** and **Windows**. The apps work fully offline. Sign in to a Daylit
 website to sync, either one shared ("Combined") planner across all your devices or a separate planner per device.
 
 | Platform | Stack | Folder |
 |---|---|---|
 | macOS 14+ | Swift · SwiftUI · WidgetKit | `mac/` |
+| iOS / iPadOS 17+ | Swift · SwiftUI (shares `mac/Shared` and the Mac screens) | `ios/` |
 | Android 8+ | Kotlin · Jetpack Compose · Glance widgets | `android/` |
 | Windows 10/11 | Rust · egui/eframe (one `.exe`, no runtime) | `windows/` |
 
@@ -27,6 +28,10 @@ every platform must pass).
   tasks, I'm on the first one". It creates and updates projects and tasks, adds plan items and List items, and the change
   syncs to every device. The key is stored encrypted on the Daylit server; usage counts against your own Google / Anthropic account.
 - **Year**, **Notes**, **Me** (8 looks and custom colours, layout, goals, account and sync, backup / restore), **widgets** on every platform.
+- **Alarms**: give a plan item an alarm (at the start or minutes before; items without a time ring at 9:00), or type
+  "… alarm" / "… alarm 10 min before". Mac and iPhone: system notifications with Done / Snooze. Android: a real alarm (alarm
+  sound until you answer, rings on time in battery saver, survives restarts). Windows: an always-on-top alarm window with
+  sound while Daylit is running.
 - **Sync**: offline-first. Edits save locally at once. When there are local changes they are sent about 2 s later. Otherwise the
   app makes one cheap "anything new?" check per minute and downloads only when something changed elsewhere.
   Merging is per record, so offline edits on different devices combine cleanly.
@@ -38,6 +43,7 @@ The apps sync with one built-in Daylit website address. Set yours in all three p
 | App | Where |
 |---|---|
 | Mac | `mac/project.yml` → `PlannerHubURL` |
+| iPhone | `ios/project.yml` → `PlannerHubURL` |
 | Android | `android/gradle.properties` → `planner.hubUrl` |
 | Windows | `windows/src/sync.rs` → `HUB_URL` |
 
@@ -48,6 +54,11 @@ For development you can override it without editing anything: `PLANNER_HUB_URL=h
 ```bash
 # macOS (Xcode 16+, brew install xcodegen)
 cd mac && ./build.sh            # → mac/build/Planner.app   (./build.sh --test runs the tests first)
+
+# iPhone / iPad (Xcode 16+, brew install xcodegen)
+cd ios && xcodegen generate && open Daylit.xcodeproj
+#   Run on the simulator, or on your iPhone: Signing & Capabilities → Team → your Apple ID (a free account works;
+#   the app then needs re-installing every 7 days). Sharing it with others needs a paid developer account (TestFlight).
 
 # Android (JDK 21, Android SDK)
 cd android && ./gradlew testDebugUnitTest assembleRelease
@@ -62,7 +73,7 @@ cargo build --release --target x86_64-pc-windows-gnu   # cross-compile from macO
 Internal names keep "planner" on purpose (bundle and package IDs, the Xcode product `Planner.app`, data folders),
 so existing installs keep their data; people only ever see the name Daylit.
 
-Data locations: Mac `~/Library/Application Support/Planner/`, Android app-private storage, Windows `%APPDATA%\Planner\`.
+Data locations: Mac `~/Library/Application Support/Planner/`, iPhone the app's own storage, Android app-private storage, Windows `%APPDATA%\Planner\`.
 Sign-in tokens live in the Keychain, the Android Keystore, or Windows Credential Manager. Passwords are never stored.
 
 ## Release signing (Android)
